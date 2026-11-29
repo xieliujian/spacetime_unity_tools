@@ -1,0 +1,68 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "spacetime-build"
+version = "0.1.0"
+description = "SE 项目的全新 Unity 构建系统"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "tomli>=2,<3",
+    "tomli-w==1.2.0",
+]
+
+[project.scripts]
+spacetime-build = "cli.main:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "ruff",
+    "pyright",
+]
+art = [
+    "Pillow==10.4.0",
+    "psd-tools==1.9.34",
+]
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = [
+    "E4",
+    "E7",
+    "E9",
+    "F",
+    "D100",
+    "D101",
+    "D102",
+    "D103",
+    "D104",
+    "D105",
+    "D106",
+    "D107",
+]
+
+[tool.pyright]
+include = ["src", "tests"]
+extraPaths = ["src"]
+pythonVersion = "3.10"
+typeCheckingMode = "strict"
+reportUnnecessaryIsInstance = "none"
+reportPrivateUsage = "none"
