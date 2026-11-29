@@ -1,0 +1,75 @@
+{
+  "allowedCommands": [
+    {
+      "tool": "Bash",
+      "pattern": ".*curl.*feishu.*",
+      "description": "允许调用飞书API提交代码审核结果"
+    },
+    {
+      "tool": "Bash",
+      "pattern": ".*svn.*\\|.*sed.*",
+      "description": "允许SVN命令配合sed处理"
+    },
+    {
+      "tool": "Bash",
+      "pattern": ".*svn.*",
+      "description": "允许查询SVN日志和代码变更"
+    },
+    {
+      "tool": "Bash",
+      "pattern": "cat > /tmp/.*\\.json.*",
+      "description": "允许创建临时JSON文件"
+    },
+    {
+      "tool": "Write",
+      "pattern": ".*readme/config/.*\\.md",
+      "description": "允许在 readme/config/ 目录下创建和修改 Markdown 文档"
+    },
+    {
+      "tool": "Bash",
+      "pattern": ".*readme/config/.*",
+      "description": "允许在 readme/config/ 目录下执行文件操作"
+    },
+    {
+      "tool": "Write",
+      "pattern": ".*Assets/Script/Lua/.*\\.lua",
+      "description": "允许创建 Lua 热修复文件"
+    },
+    {
+      "tool": "Write",
+      "pattern": ".*Assets\\\\Script\\\\Lua\\\\.*\\.lua",
+      "description": "允许创建 Lua 热修复文件（Windows路径）"
+    },
+    {
+      "tool": "Edit",
+      "pattern": ".*Assets/Script/Lua/.*\\.lua",
+      "description": "允许修改 Lua 热修复文件"
+    },
+    {
+      "tool": "Edit",
+      "pattern": ".*Assets\\\\Script\\\\Lua\\\\.*\\.lua",
+      "description": "允许修改 Lua 热修复文件（Windows路径）"
+    },
+    {
+      "tool": "Bash",
+      "pattern": ".*sed.*",
+      "description": "允许使用 sed 命令处理文本"
+    },
+    {
+      "tool": "Bash",
+      "pattern": ".*grep.*",
+      "description": "允许使用 grep 命令搜索文本"
+    },
+    {
+      "tool": "Bash",
+      "pattern": ".*python.*",
+      "description": "允许执行 Python 脚本（如 Lua 语法检查）"
+    },
+    {
+      "tool": "Bash",
+      "pattern": ".*ls.*",
+      "description": "允许列出文件和目录"
+    }
+  ],
+  "autoApprove": true
+}

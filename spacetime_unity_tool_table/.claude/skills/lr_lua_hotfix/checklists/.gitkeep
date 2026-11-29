@@ -1,0 +1,9 @@
+# 检查清单文件夹
+
+此文件夹用于存放每次执行 lr_lua_hotfix 生成的检查清单文件。
+
+文件命名格式：`CHECKLIST_{版本号}.md`
+
+示例：
+- CHECKLIST_157974_157968.md
+- CHECKLIST_158001.md
