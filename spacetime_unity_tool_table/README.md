@@ -1,4 +1,4 @@
-# spacetime_table
+﻿# spacetime_table
 
 游戏配表转换工具 — 将 Excel (xlsx) 配表文件转换为多种数据格式和代码，供 Unity 客户端与 Go 服务端使用。
 
@@ -372,3 +372,34 @@ code/
 ## License
 
 MIT
+
+## 客户端一键导出
+
+`code/export_client.py` 会依次导出客户端 txt、STBL 二进制和 C# 表代码，并复制到运行时目录。二进制文件从 `.bin` 重命名为 `.bytes`。
+
+```powershell
+python code/export_client.py
+
+# 自定义路径
+python code/export_client.py --input design/table `
+  --config-out client/project/BuildRes/config `
+  --code-out client/project/Assets/Script/Table/Generated
+```
+
+默认路径相对当前工作目录：
+
+| 参数 | 默认值 |
+|------|--------|
+| `--input` | `design/table` |
+| `--config-out` | `client/project/BuildRes/config` |
+| `--code-out` | `client/project/Assets/Script/Table/Generated` |
+
+输出目录结构：
+
+```text
+client/project/BuildRes/config/
+  gm_list.txt
+  gm_list.bytes
+```
+
+只复制本次生成的文件，不会清空 `config-out` 中已有的其他配置。Jenkins 使用同样的脚本即可保证本地和流水线输出一致。
