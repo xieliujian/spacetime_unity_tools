@@ -172,7 +172,7 @@ class CSharpGenerator(ICodeGenerator):
     @staticmethod
     def _write_file(path: str, content: str) -> None:
         """以 UTF-8 编码写出文件。"""
-        with open(path, "w", encoding="utf-8", newline="\n") as f:
+        with open(path, "w", encoding="utf-8-sig", newline="\n") as f:
             f.write(content)
 
 
@@ -197,7 +197,7 @@ def generate_runtime(runtime_out: str, template_dir: str) -> None:
         with open(tmpl_path, encoding="utf-8") as f:
             content = f.read()
 
-        with open(dest_path, "w", encoding="utf-8", newline="\n") as f:
+        with open(dest_path, "w", encoding="utf-8-sig", newline="\n") as f:
             f.write(content)
 
         _runtime_logger.info("[Runtime] 生成: %s", dest_path)
