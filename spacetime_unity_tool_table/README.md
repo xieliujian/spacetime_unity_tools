@@ -402,4 +402,8 @@ client/project/BuildRes/config/
   gm_list.bytes
 ```
 
-只复制本次生成的文件，不会清空 `config-out` 中已有的其他配置。Jenkins 使用同样的脚本即可保证本地和流水线输出一致。
+脚本会先校验 txt 与 bytes 成对、UTF-8 BOM、STBL 头部与行列数，再复制到输出目录，并写出 `config_manifest.json`。默认只清理上一份清单记录过、本次不再生成的文件，追加 `--prune-orphans` 可彻底同步输出目录。Jenkins 使用同一命令即可保证本地与流水线一致。
+
+需要把配置推到本地热更服务器时，追加 `--upload-url http://127.0.0.1:8080` 与 `--api-key <key>`，脚本会调用 `POST /api/upload` 上传本次产物与清单；不传 `--upload-version` 时由服务器递增版本号。
+
+导表失败、校验失败、文件操作失败与上传失败分别返回退出码 2、3、4、5，输入路径不存在返回 1，成功返回 0。
