@@ -124,6 +124,7 @@ def package_config(
     transformer: ConfigTransformer | None = None,
     work_dir: Path | None = None,
     transformer_version: str = "1",
+    write_manifest: bool = False,
 ) -> ConfigPackageResult:
     """执行一次配置打包，返回产物摘要。
 
@@ -208,18 +209,21 @@ def package_config(
         current_names = {str(item["name"]) for item in files}
         removed = _prune(output_root, current_names, prune_orphans)
 
-        manifest = {
-            "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-            "snapshot_id": snapshot_id,
-            "table_count": table_count,
-            "row_count": row_count,
-            "files": sorted(files, key=lambda item: str(item["name"]).encode("utf-8")),
-        }
-        manifest_path = output_root / MANIFEST_NAME
-        manifest_path.write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        if write_manifest:
+            manifest = {
+                "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "snapshot_id": snapshot_id,
+                "table_count": table_count,
+                "row_count": row_count,
+                "files": sorted(
+                    files, key=lambda item: str(item["name"]).encode("utf-8")
+                ),
+            }
+            manifest_path = output_root / MANIFEST_NAME
+            manifest_path.write_text(
+                json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
     finally:
         if temporary is not None:
             temporary.cleanup()
@@ -315,6 +319,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--work-dir", default="", help="本地 CAS 根目录，默认临时目录")
     parser.add_argument(
+        "--write-manifest", action="store_true", help="额外写出 config_manifest.json"
+    )
+    parser.add_argument(
         "--upload-url", default="", help="热更服务器地址，例如 http://127.0.0.1:8080"
     )
     parser.add_argument("--api-key", default="", help="上传接口要求的 X-API-Key")
@@ -352,6 +359,7 @@ def main(argv: list[str] | None = None) -> int:
             emit_debug_text=not args.no_text,
             prune_orphans=args.prune_orphans,
             work_dir=Path(args.work_dir) if args.work_dir else None,
+            write_manifest=args.write_manifest,
         )
 
         if args.commit and repo_dir is not None:
@@ -371,7 +379,8 @@ def main(argv: list[str] | None = None) -> int:
                 for pattern in ("*.txt", "*.bytes")
                 for path in result.output_dir.glob(pattern)
             )
-            upload_files.append(MANIFEST_NAME)
+            if (result.output_dir / MANIFEST_NAME).is_file():
+                upload_files.append(MANIFEST_NAME)
             response = upload_outputs(
                 result.output_dir,
                 upload_files,

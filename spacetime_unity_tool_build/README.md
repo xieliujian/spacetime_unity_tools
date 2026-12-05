@@ -29,7 +29,7 @@ Android、iOS、Windows、IL2CPP/SDK、分支、美术辅助和端到端迁移�
 
 ## 配置打包（本地与 Jenkins）
 
-package_config.py 调用同级的 spacetime_unity_tool_table 导出 txt 与 STBL bytes，经 config 任务提交本地 CAS 后落盘，并写出 config_manifest.json。
+package_config.py 调用同级的 spacetime_unity_tool_table 导出 txt 与 STBL bytes，经 config 任务提交本地 CAS 后落盘；默认只产出表文件，加 --write-manifest 时才额外写出清单。
 
     python package_config.py --input ..\\..\\design\\table --output ..\\..\\client\\project\\BuildRes\\config
 

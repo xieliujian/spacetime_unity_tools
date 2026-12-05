@@ -67,7 +67,11 @@ def test_package_config_writes_files_and_manifest(tmp_path: Path) -> None:
     transformer = _FakeTransformer()
 
     result = package_config(
-        source, output, transformer=transformer, work_dir=tmp_path / "work"
+        source,
+        output,
+        transformer=transformer,
+        work_dir=tmp_path / "work",
+        write_manifest=True,
     )
 
     assert result.table_count == 1
@@ -78,6 +82,18 @@ def test_package_config_writes_files_and_manifest(tmp_path: Path) -> None:
     assert manifest["table_count"] == 1
     assert manifest["row_count"] == 1
     assert transformer.transform_calls == 1
+
+
+def test_package_config_skips_manifest_by_default(tmp_path: Path) -> None:
+    """验证默认只产出表文件，不写清单。"""
+    source = _input_dir(tmp_path)
+    output = tmp_path / "config"
+
+    package_config(source, output, transformer=_FakeTransformer())
+
+    assert (output / "demo.txt").is_file()
+    assert (output / "demo.bytes").is_file()
+    assert not (output / MANIFEST_NAME).exists()
 
 
 def test_package_config_prunes_files_from_previous_manifest(tmp_path: Path) -> None:
