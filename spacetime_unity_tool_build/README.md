@@ -27,6 +27,25 @@ Android、iOS、Windows、IL2CPP/SDK、分支、美术辅助和端到端迁移�
 当前验证基线为 Python 3.10.11：包含资源层的目标回归 470 项通过，排除已知进程树长时节点；
 资源层独立覆盖率为 86%，Ruff、Pyright 和 compileall 检查通过。真实迁移证据仍保持 PENDING。
 
+## 配置打包（本地与 Jenkins）
+
+package_config.py 调用同级的 spacetime_unity_tool_table 导出 txt 与 STBL bytes，经 config 任务提交本地 CAS 后落盘，并写出 config_manifest.json。
+
+    python package_config.py --input ..\\..\\design\\table --output ..\\..\\client\\project\\BuildRes\\config
+
+参数：
+
+- --input：配表 xlsx 目录
+- --output：配置输出目录，对应 BuildRes/config
+- --platform：windows / android / ios，默认 windows
+- --no-text：只输出 bytes
+- --prune-orphans：清理输出目录中非本次产物的 txt 与 bytes
+- --upload-url / --api-key / --upload-version：打包后上传到热更服务器
+
+Jenkins 直接调用：
+
+    python client/spacetime_unity_tools/spacetime_unity_tool_build/package_config.py --input design/table --output client/project/BuildRes/config
+
 ## 版本构建资料
 
 - [总体设计](readme/version_build/00_全新构建系统设计.md)
