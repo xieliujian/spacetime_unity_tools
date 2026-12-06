@@ -22,7 +22,7 @@ from xml.sax.saxutils import escape
 BASE_URL = "http://127.0.0.1:8080"
 TEMPLATE_REPO = "https://github.com/xieliujian/spacetime_game_template.git"
 DEFAULT_PYTHON = "C:/Users/xieliujian/AppData/Local/Programs/Python/Python310/python.exe"
-ENTRY_SCRIPT = "client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_res.py"
+ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_res.py"
 
 PRESETS = {
     "config": {
@@ -85,7 +85,7 @@ def build_command(python: str) -> str:
     lines = [
         "chcp 65001 >nul",
         'set "PYTHON_EXE=' + python + '"',
-        "git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
+        "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
         "client/spacetime_unity_tools client/spacetime_unity_packages",
         '"%PYTHON_EXE%" ' + ENTRY_SCRIPT,
     ]
