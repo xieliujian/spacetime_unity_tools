@@ -203,6 +203,7 @@ def main() -> int:
                 "submodule",
                 "update",
                 "--init",
+                "--force",
                 "--recursive",
                 *TEMPLATE_SUBMODULES,
             ],

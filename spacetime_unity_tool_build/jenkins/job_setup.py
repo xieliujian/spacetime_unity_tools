@@ -168,7 +168,7 @@ def _request(
 
 
 SUBMODULE_COMMAND = (
-    "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
+    "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --force --recursive "
     "client/spacetime_unity_tools client/spacetime_unity_packages"
 )
 
