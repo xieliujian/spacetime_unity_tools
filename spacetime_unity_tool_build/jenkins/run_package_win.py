@@ -10,6 +10,7 @@ spacetime_game_template_public。构建完成后提交并推送 bin。
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -29,6 +30,7 @@ CONFIG_RELATIVE = "client/project/BuildConfig.json"
 LOG_SUFFIX = "_win.log"
 LOG_TAIL_LINES = 40
 TRUE_VALUES = {"1", "true", "yes", "on"}
+LEGACY_PUBLISH_PATHS = ("BuildRes",)
 
 
 def _find_template_root(start: Path) -> Path | None:
@@ -83,6 +85,7 @@ def _ensure_publish_repo(publish_dir: Path) -> None:
         )
 
     _run(["git", "-C", str(publish_dir), "clean", "-fd", "client/default/bin"], publish_dir)
+    _remove_legacy_publish_paths(publish_dir)
     _run(
         [
             "git",
@@ -97,6 +100,16 @@ def _ensure_publish_repo(publish_dir: Path) -> None:
         ],
         publish_dir,
     )
+
+
+def _remove_legacy_publish_paths(publish_dir: Path) -> None:
+    """删除旧目录结构遗留的顶层 BuildRes，避免单提交历史继续带上废弃子模块。"""
+    for name in LEGACY_PUBLISH_PATHS:
+        legacy_path = publish_dir / name
+        is_legacy_exists = legacy_path.exists()
+        if is_legacy_exists:
+            shutil.rmtree(legacy_path, ignore_errors=True)
+            print("[run_package_win] 已清理旧路径 " + name, flush=True)
 
 
 def _capture(command: list[str], cwd: Path) -> str:
