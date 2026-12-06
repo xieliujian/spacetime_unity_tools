@@ -46,9 +46,9 @@ PRESETS = {
     },
     "windows": {
         "job": "spacetime_template_Windows",
-        "description": "Windows 独立包：更新子模块并构建玩家到 publish/client/default/bin。",
+        "description": "Windows 独立包：更新模板子模块并构建玩家到独立发布仓库的 bin。",
         "parameter": ("BUILD_WINDOWS", "打 Windows 包"),
-        "artifacts": "src/publish/client/default/bin/**, src/log/**",
+        "artifacts": "publish/bin/**, src/log/**",
         "kind": "windows",
     },
 }
@@ -103,7 +103,7 @@ def build_command(python: str, kind: str = "resource") -> str:
     if kind == "windows":
         lines.append(
             "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
-            "client/spacetime_unity_tools client/spacetime_unity_packages publish/client/default/BuildRes"
+            "client/spacetime_unity_tools client/spacetime_unity_packages"
         )
         lines.append('"%PYTHON_EXE%" ' + WINDOWS_ENTRY_SCRIPT)
     else:

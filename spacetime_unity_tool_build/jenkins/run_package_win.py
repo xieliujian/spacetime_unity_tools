@@ -1,9 +1,10 @@
-"""Jenkins Windows 独立包入口：更新子模块并构建 Windows Player。
+﻿"""Jenkins Windows 独立包入口：更新模板子模块并构建 Windows Player。
 
 用法：
     python run_package_win.py
 
-输出目录固定为 publish/client/default/bin，运行时从同级 BuildRes 读取资源。
+发布目录默认是模板仓库同级的 publish/，对应独立发布仓库
+spacetime_game_template_public。构建完成后提交并推送 bin。
 """
 
 from __future__ import annotations
@@ -14,15 +15,17 @@ import sys
 from pathlib import Path
 
 MODULE_DIR = Path(__file__).resolve().parent
-SUBMODULES = (
+TEMPLATE_SUBMODULES = (
     "client/spacetime_unity_tools",
     "client/spacetime_unity_packages",
-    "publish/client/default/BuildRes",
 )
+PUBLISH_REPO = "https://github.com/xieliujian/spacetime_game_template_public.git"
+PUBLISH_BRANCH = "main"
+PUBLISH_DIR_NAME = "publish"
 UNITY_EXECUTE_METHOD = "ST.Core.PlayerBuilder.BuildWindows"
 DEFAULT_UNITY_EXE = "D:/Program Files/Unity 2022.3.35f1/Editor/Unity.exe"
-OUTPUT_RELATIVE = "publish/client/default/bin/game.exe"
-CONFIG_RELATIVE = "publish/client/default/BuildConfig.json"
+OUTPUT_RELATIVE = "bin/game.exe"
+CONFIG_RELATIVE = "BuildConfig.json"
 LOG_SUFFIX = "_win.log"
 LOG_TAIL_LINES = 40
 TRUE_VALUES = {"1", "true", "yes", "on"}
@@ -61,8 +64,70 @@ def _print_log_tail(log_path: Path) -> None:
         print(line, flush=True)
 
 
+def _ensure_publish_repo(publish_dir: Path) -> None:
+    """克隆或更新独立发布仓库，并把 BuildRes 更新到资源仓库最新 main。"""
+    is_repo_exists = (publish_dir / ".git").exists()
+    if is_repo_exists:
+        _run(
+            ["git", "-C", str(publish_dir), "fetch", "origin", PUBLISH_BRANCH],
+            publish_dir,
+        )
+        _run(
+            ["git", "-C", str(publish_dir), "reset", "--hard", "origin/" + PUBLISH_BRANCH],
+            publish_dir,
+        )
+    else:
+        _run(
+            ["git", "clone", "--branch", PUBLISH_BRANCH, PUBLISH_REPO, str(publish_dir)],
+            publish_dir.parent,
+        )
+
+    _run(["git", "-C", str(publish_dir), "clean", "-fd", "bin"], publish_dir)
+    _run(
+        [
+            "git",
+            "-C",
+            str(publish_dir),
+            "submodule",
+            "update",
+            "--remote",
+            "--init",
+            "--recursive",
+            "BuildRes",
+        ],
+        publish_dir,
+    )
+
+
+def _commit_publish_bin(publish_dir: Path, build_number: str, build_version: str) -> None:
+    """提交并推送 bin 构建产物。"""
+    _run(["git", "-C", str(publish_dir), "add", "-A", "bin"], publish_dir)
+    status = subprocess.run(
+        ["git", "-C", str(publish_dir), "status", "--porcelain", "--", "bin"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    has_changes = bool(status.stdout.strip())
+    if not has_changes:
+        print("[run_package_win] bin 无变化，跳过提交", flush=True)
+        return
+
+    version_text = build_version if build_version else "local"
+    message = f"[Windows] 打包 {build_number} {version_text}"
+    _run(
+        ["git", "-C", str(publish_dir), "commit", "-m", message, "--", "bin"],
+        publish_dir,
+    )
+    _run(
+        ["git", "-C", str(publish_dir), "push", "origin", "HEAD:" + PUBLISH_BRANCH],
+        publish_dir,
+    )
+    print("[run_package_win] bin 已提交并推送", flush=True)
+
+
 def main() -> int:
-    """更新子模块并构建 Windows Player。"""
+    """更新子模块、构建 Windows Player 并提交发布仓库。"""
     root = _find_template_root(MODULE_DIR)
     if root is None:
         print(f"[run_package_win] 找不到模板仓库根目录，当前脚本位于 {MODULE_DIR}", file=sys.stderr)
@@ -76,13 +141,18 @@ def main() -> int:
         return 1
 
     unity_exe = Path(os.environ.get("UNITY_EXE", DEFAULT_UNITY_EXE))
-    output_path = root / OUTPUT_RELATIVE
+    publish_dir = Path(os.environ.get("PUBLISH_DIR", str(root.parent / PUBLISH_DIR_NAME))).resolve()
+    output_path = publish_dir / OUTPUT_RELATIVE
+    config_path = publish_dir / CONFIG_RELATIVE
     log_dir = root / "log"
     log_dir.mkdir(parents=True, exist_ok=True)
     build_number = os.environ.get("BUILD_NUMBER", "").strip()
+    build_version = ""
+    is_build_number_numeric = build_number.isdigit()
+    if is_build_number_numeric:
+        build_version = "0.0." + build_number
     log_name = build_number if build_number else "local"
     log_path = log_dir / (log_name + LOG_SUFFIX)
-    config_path = root / CONFIG_RELATIVE
 
     try:
         _run(
@@ -94,10 +164,11 @@ def main() -> int:
                 "update",
                 "--init",
                 "--recursive",
-                *SUBMODULES,
+                *TEMPLATE_SUBMODULES,
             ],
             root,
         )
+        _ensure_publish_repo(publish_dir)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         unity_command = [
             str(unity_exe),
@@ -114,11 +185,10 @@ def main() -> int:
             "-BUILD_CONFIG",
             str(config_path),
         ]
-        is_build_number_numeric = build_number.isdigit()
         if is_build_number_numeric:
-            build_version = "0.0." + build_number
             unity_command.extend(["-BUILD_VERSION", build_version])
         _run(unity_command, root)
+        _commit_publish_bin(publish_dir, build_number or "local", build_version)
     except subprocess.CalledProcessError as error:
         print(f"[run_package_win] 失败：{error}", file=sys.stderr)
         _print_log_tail(log_path)
