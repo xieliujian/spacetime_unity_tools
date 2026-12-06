@@ -128,6 +128,13 @@ def build_job_xml(preset: dict[str, object], python: str) -> str:
       <hudson.plugins.git.extensions.impl.RelativeTargetDirectory>
         <relativeTargetDir>src</relativeTargetDir>
       </hudson.plugins.git.extensions.impl.RelativeTargetDirectory>
+      <extension class="hudson.plugins.git.extensions.impl.SubmoduleOption">
+        <disableSubmodules>true</disableSubmodules>
+        <recursiveSubmodules>false</recursiveSubmodules>
+        <trackingSubmodules>false</trackingSubmodules>
+        <parentCredentials>false</parentCredentials>
+        <shallow>false</shallow>
+      </extension>
     </extensions>
   </scm>
   <canRoam>true</canRoam>
