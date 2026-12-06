@@ -93,7 +93,7 @@ PRESETS = {
         "job": "spacetime_template_Android_Pkg",
         "description": "Android 包：构建 APK 到工作区 out/android，只在 Jenkins 归档。",
         "parameter": ("BUILD_ANDROID", "打 Android 包"),
-        "artifacts": "src/out/android/**, src/log/**",
+        "artifacts": "out/android/**, log/**",
         "kind": "android",
         "platform": "android",
     },

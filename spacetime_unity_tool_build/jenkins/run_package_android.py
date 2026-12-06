@@ -150,10 +150,12 @@ def main() -> int:
         return 1
 
     unity_exe = Path(os.environ.get("UNITY_EXE", DEFAULT_UNITY_EXE))
-    project_dir = root / PROJECT_RELATIVE
-    apk_path = root / APK_RELATIVE
+    # 产物放在工作区根目录，与 src 同级，方便 Jenkins 归档
+    work_root = root.parent
+    project_dir = work_root / PROJECT_RELATIVE
+    apk_path = work_root / APK_RELATIVE
     config_path = root / CONFIG_RELATIVE
-    log_dir = root / "log"
+    log_dir = work_root / "log"
     log_dir.mkdir(parents=True, exist_ok=True)
     build_number = os.environ.get("BUILD_NUMBER", "").strip()
     build_version = ""
