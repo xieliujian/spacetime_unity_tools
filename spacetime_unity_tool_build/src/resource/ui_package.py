@@ -32,6 +32,15 @@ TEXTURE_PACKER_RELATIVE = "tools/texturepacker/win/TexturePacker.exe"
 ATLAS_OUTPUT_DIR = "Assets/UI/Atlas"
 ATLAS_SOURCE_GLOB = "Assets/UI/*/Atlas"
 MAX_ATLAS_SIZE = 1024
+UI_COMMIT_PATHS = ("ui", "assetbundledb_ui.txt")
+NON_UI_OUTPUT_PATHS = (
+    "depend",
+    "builds.txt",
+    "assetbundledb_scene.txt",
+    "assetbundledb_other.txt",
+    "assetbundledb_character.txt",
+    "assetbundledb_particle.txt",
+)
 TPSHEET_BORDER_FORMAT = "40300"
 SPRITE_BORDER_PATTERN = re.compile(
     r"spriteBorder: \{x: (-?[\d.]+), y: (-?[\d.]+), z: (-?[\d.]+), w: (-?[\d.]+)\}"
@@ -272,6 +281,18 @@ def restore_prefabs(project_dir: Path, paths: list[str]) -> None:
     print(f"[package_ui] 已还原 prefab {len(paths)} 个")
 
 
+def restore_build_artifacts(repo_dir: Path) -> None:
+    """还原 UI 任务不提交的构建产物，避免覆盖 Shader 任务或其他资源库。"""
+    completed = subprocess.run(
+        ["git", "-C", str(repo_dir), "checkout", "--", *NON_UI_OUTPUT_PATHS],
+        capture_output=True,
+        check=False,
+    )
+    is_restored = completed.returncode == 0
+    if is_restored:
+        print("[package_ui] 已还原非 UI 产物")
+
+
 def build_unity_command(
     unity_exe: Path,
     project_dir: Path,
@@ -329,6 +350,9 @@ def package_ui(
     active_repo_dir: Path | None = None
     if repo:
         active_repo_dir = (repo_dir or Path("BuildRes")).resolve()
+        is_repo_exists = active_repo_dir.is_dir()
+        if is_repo_exists:
+            restore_build_artifacts(active_repo_dir)
         ensure_repo(repo, active_repo_dir, branch)
         target_output = active_repo_dir
     else:
@@ -359,13 +383,16 @@ def package_ui(
 
     print_bundle_sizes(log_file)
 
+    if active_repo_dir is not None:
+        restore_build_artifacts(active_repo_dir)
+
     committed = False
     pushed = False
     if commit:
         if active_repo_dir is None:
             raise ValueError("提交资源仓库需要同时提供 repo")
         message = commit_message or DEFAULT_COMMIT_MESSAGE
-        committed = commit_paths(active_repo_dir, ["."], message)
+        committed = commit_paths(active_repo_dir, list(UI_COMMIT_PATHS), message)
         print(f"[package_ui] 资源提交={'已提交' if committed else '无改动'}")
         if committed and push_remote:
             push(active_repo_dir, branch)
