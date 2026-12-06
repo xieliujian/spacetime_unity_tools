@@ -1,0 +1,28 @@
+# Jenkins 平台配置。
+# 每个平台一节，包含资源仓库、工作目录、音效来源和 Unity 构建目标。
+# 入口脚本按环境变量 RES_PLATFORM 选择对应小节，未设置时使用 windows。
+
+[windows]
+# 平台显示名，写在日志和构建描述里
+label = "Windows"
+# 该平台的资源仓库地址，资源任务提交到这里
+resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_standalone.git"
+# 工作区里克隆资源仓库的目录名，Windows 沿用 BuildRes
+resource_dir = "BuildRes"
+# FMOD 银行来源目录，相对模板仓库根目录
+audio_source = "client/art/fmod"
+# Unity 构建目标，供资源打包和玩家包构建使用
+build_target = "StandaloneWindows64"
+
+[android]
+# 平台显示名，写在日志和构建描述里
+label = "Android"
+# 该平台的资源仓库地址，资源任务提交到这里
+resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_android.git"
+# 工作区里克隆资源仓库的目录名，与 Windows 分开避免互相覆盖
+resource_dir = "BuildRes_android"
+# FMOD 银行来源目录，需要 FMOD Studio 先构建出 Android 平台银行
+audio_source = "client/art/fmod/default/Build/Android"
+# Unity 构建目标，资源打包和 APK 构建都切到这个目标
+build_target = "Android"
+
