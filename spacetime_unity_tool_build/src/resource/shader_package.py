@@ -204,41 +204,48 @@ def collect_bundle_sizes(output_dir: Path) -> list[BundleSize]:
     return bundles
 
 
+def collect_shader_ranking(reports: list[BundleReport]) -> list[tuple[str, float, float, str]]:
+    """汇总所有 bundle 里的 shader 资源，按体积降序返回（路径、KB、占比、所属 bundle）。"""
+    rows: list[tuple[str, float, float, str]] = []
+    for report in reports:
+        for asset in report.assets:
+            lower_path = asset.path.lower()
+            is_shader = lower_path.endswith(".shader") or lower_path.endswith(".shadervariants")
+            if is_shader:
+                rows.append((asset.path, asset.size_kb, asset.percent, report.name))
+    rows.sort(key=lambda row: row[1], reverse=True)
+    return rows
+
+
 def report_sizes(log_file: Path, output_dir: Path) -> None:
-    """把 bundle 体积与 Unity 打包报告写入日志并打印到控制台。"""
+    """生成 Shader 尺寸报表：bundle 体积与按体积降序的 shader 列表。"""
     bundles = collect_bundle_sizes(output_dir)
     reports = parse_bundle_reports(log_file)
     if not bundles and not reports:
         return
 
-    lines: list[str] = ["", "=== Shader 打包尺寸 ===", "bundle 文件："]
+    lines: list[str] = ["=== Shader 打包尺寸 ===", "bundle 文件："]
     for bundle in bundles:
         lines.append(f"  {bundle.name}  {bundle.size_kb:.1f} KB")
     total_bundle_kb = sum(bundle.size_kb for bundle in bundles)
     lines.append(f"  bundle 合计  {total_bundle_kb:.1f} KB")
 
-    if reports:
+    ranking = collect_shader_ranking(reports)
+    if ranking:
+        total_shader_kb = sum(row[1] for row in ranking)
         lines.append("")
-        lines.append("Unity 打包报告（压缩尺寸含变体编译数据）：")
-        for report in reports:
-            lines.append(
-                f"  {report.name}  压缩 {report.compressed_kb:.1f} KB / 未压缩 {report.uncompressed_kb:.1f} KB"
-            )
-            for category in report.categories:
-                if category.size_kb <= 0.0:
-                    continue
-                lines.append(f"      {category.name:<22}{category.size_kb:9.1f} KB {category.percent:5.1f}%")
-            if report.assets:
-                lines.append("      原始资源体积（不含变体编译数据）：")
-                for asset in report.assets:
-                    lines.append(f"          {asset.size_kb:8.1f} KB {asset.percent:5.1f}%  {asset.path}")
+        lines.append(f"Shader 体积排序（{len(ranking)} 个，合计 {total_shader_kb:.1f} KB）：")
+        for shader_path, size_kb, percent, bundle_name in ranking:
+            lines.append(f"  {size_kb:9.1f} KB {percent:5.1f}%  {shader_path}  [{bundle_name}]")
 
     report_text = chr(10).join(lines) + chr(10)
+    report_file = log_file.with_name(log_file.stem + "_size_report.txt")
+    report_file.write_text(report_text, encoding="utf-8")
     with log_file.open("a", encoding="utf-8") as handle:
-        handle.write(report_text)
+        handle.write(chr(10) + report_text)
 
-    print("[package_shader] " + lines[2])
-    for line in lines[3:]:
+    print("[package_shader] 尺寸报表=" + str(report_file))
+    for line in lines:
         print("[package_shader] " + line)
 
 

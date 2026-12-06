@@ -30,7 +30,7 @@
 
 Unity 日志写到工作区 `log/` 目录，文件名是 `{构建号}_other_shader.log`，本地运行时用时间戳代替构建号。目录里只保留最近 25 份，Unity 失败时控制台会打印日志尾部 40 行。
 
-打包结束后会统计尺寸并追加到日志末尾：每个 assetbundle 的文件体积，加上 Unity 打包报告里每个 bundle 的压缩/未压缩体积、分类占用（Shaders、File headers 等）和占空间最大的资源。同样的汇总会打印到 Jenkins 控制台。
+打包结束会生成 {构建号}_other_shader_size_report.txt（放在 log 目录）：列出每个 assetbundle 的文件体积，以及按体积降序的 shader 列表和所属 bundle，用来定位需要优化的大 shader。控制台同时打印同样的内容。
 
 Jenkins 上每次 Shader 打包会先清空 Library/ShaderCache，强制重新编译 Shader 变体；设置 BUILD_SHADER_KEEP_CACHE=true 可以保留缓存加速。
 
