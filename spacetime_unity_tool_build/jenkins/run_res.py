@@ -26,6 +26,7 @@ REPO_SUBDIR = "BuildRes"
 TASKS = (
     ("BUILD_CONFIG", "配置打包"),
     ("BUILD_SHADER", "Shader 打包"),
+    ("BUILD_UI", "UI 打包"),
 )
 
 
@@ -70,7 +71,7 @@ def main() -> int:
 
     tasks = _selected_tasks()
     if not tasks:
-        _report("失败：未勾选 BUILD_CONFIG 或 BUILD_SHADER")
+        _report("失败：未勾选 BUILD_CONFIG、BUILD_SHADER 或 BUILD_UI")
 
     try:
         _run(
