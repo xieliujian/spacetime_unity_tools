@@ -27,6 +27,10 @@ EXECUTE_METHOD = "ST.Core.Builder.Build"
 UI_LOG_SUFFIX = "_other_ui.log"
 DEFAULT_COMMIT_MESSAGE = "[UI] 更新 UI 打包产物"
 LOG_KEEP_COUNT = 25
+TEXTURE_PACKER_RELATIVE = "tools/texturepacker/win/TexturePacker.exe"
+ATLAS_OUTPUT_DIR = "Assets/UI/Atlas"
+ATLAS_SOURCE_GLOB = "Assets/UI/*/Atlas"
+MAX_ATLAS_SIZE = 1024
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -41,6 +45,100 @@ class UIPackageResult:
     output_dir: Path
     committed: bool
     pushed: bool
+
+
+def resolve_texture_packer() -> Path | None:
+    """定位 TexturePacker：优先环境变量，其次工具仓库内置副本。"""
+    explicit = os.environ.get("TEXTURE_PACKER_EXE", "").strip()
+    if explicit:
+        candidate = Path(explicit)
+        if candidate.is_file():
+            return candidate
+
+    builtin = Path(__file__).resolve().parents[2] / TEXTURE_PACKER_RELATIVE
+    is_builtin_exists = builtin.is_file()
+    if is_builtin_exists:
+        return builtin
+    return None
+
+
+def pack_atlases(project_dir: Path, texture_packer: Path | None) -> int:
+    """按面板目录逐个打图集，输出到 Assets/UI/Atlas。"""
+    sources = [path for path in sorted(project_dir.glob(ATLAS_SOURCE_GLOB))
+               if path.is_dir() and any(path.glob("*.png"))]
+    if not sources:
+        return 0
+
+    if texture_packer is None:
+        print("[package_ui] 未找到 TexturePacker，跳过图集打包")
+        return 0
+
+    output_dir = project_dir / ATLAS_OUTPUT_DIR
+    output_dir.mkdir(parents=True, exist_ok=True)
+    packed_count = 0
+    for source in sources:
+        panel_name = source.parent.name
+        sheet_path = output_dir / (panel_name + ".png")
+        data_path = output_dir / (panel_name + ".tpsheet")
+        command = [
+            str(texture_packer),
+            "--texture-format", "png",
+            "--format", "unity-texture2d",
+            "--disable-rotation",
+            "--algorithm", "MaxRects",
+            "--maxrects-heuristics", "Best",
+            "--trim-mode", "None",
+            "--pack-mode", "Best",
+            "--padding", "1",
+            "--max-width", str(MAX_ATLAS_SIZE),
+            "--max-height", str(MAX_ATLAS_SIZE),
+            str(source),
+            "--sheet", str(sheet_path),
+            "--data", str(data_path),
+        ]
+        print("[package_ui] 打图集：" + panel_name)
+        subprocess.run(command, check=True)
+        packed_count += 1
+    return packed_count
+
+
+def list_clean_prefabs(project_dir: Path) -> list[str]:
+    """列出当前工作区里没有改动的 prefab，构建后只还原这些。"""
+    listed = subprocess.run(
+        ["git", "-C", str(project_dir), "ls-files", "--", "Assets/UI"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if listed.returncode != 0:
+        return []
+
+    clean_paths: list[str] = []
+    for path in listed.stdout.splitlines():
+        is_prefab = path.endswith(".prefab")
+        if not is_prefab:
+            continue
+        status = subprocess.run(
+            ["git", "-C", str(project_dir), "status", "--porcelain", "--", path],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        is_clean = status.returncode == 0 and status.stdout.strip() == ""
+        if is_clean:
+            clean_paths.append(path)
+    return clean_paths
+
+
+def restore_prefabs(project_dir: Path, paths: list[str]) -> None:
+    """把构建期间就地修改的 prefab 还原。"""
+    if not paths:
+        return
+    subprocess.run(
+        ["git", "-C", str(project_dir), "checkout", "--", *paths],
+        check=False,
+    )
+    print(f"[package_ui] 已还原 prefab {len(paths)} 个")
 
 
 def build_unity_command(
@@ -108,6 +206,9 @@ def package_ui(
         target_output = output_dir.resolve()
 
     target_output.mkdir(parents=True, exist_ok=True)
+    clean_prefabs = list_clean_prefabs(project_root)
+    pack_atlases(project_root, resolve_texture_packer())
+
     command = build_unity_command(active_unity, project_root, target_output, platform, log_file)
     print("[package_ui] " + " ".join(command))
     print(f"[package_ui] Unity 日志={log_file}")
@@ -116,6 +217,8 @@ def package_ui(
         completed = subprocess.run(command, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as error:
         raise RuntimeError("Unity UI 打包超时") from error
+    finally:
+        restore_prefabs(project_root, clean_prefabs)
 
     if completed.returncode != 0:
         print_log_tail(log_file)
