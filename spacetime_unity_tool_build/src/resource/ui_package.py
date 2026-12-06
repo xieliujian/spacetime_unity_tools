@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -31,6 +32,11 @@ TEXTURE_PACKER_RELATIVE = "tools/texturepacker/win/TexturePacker.exe"
 ATLAS_OUTPUT_DIR = "Assets/UI/Atlas"
 ATLAS_SOURCE_GLOB = "Assets/UI/*/Atlas"
 MAX_ATLAS_SIZE = 1024
+TPSHEET_BORDER_FORMAT = "40300"
+SPRITE_BORDER_PATTERN = re.compile(
+    r"spriteBorder: \{x: (-?[\d.]+), y: (-?[\d.]+), z: (-?[\d.]+), w: (-?[\d.]+)\}"
+)
+SPRITE_PIVOT_PATTERN = re.compile(r"spritePivot: \{x: (-?[\d.]+), y: (-?[\d.]+)\}")
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -45,6 +51,130 @@ class UIPackageResult:
     output_dir: Path
     committed: bool
     pushed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SpriteLayout:
+    """源贴图的 pivot 与九宫格边框。"""
+
+    pivot_x: float
+    pivot_y: float
+    left: float
+    bottom: float
+    right: float
+    top: float
+
+
+def parse_sprite_layout(meta_path: Path) -> SpriteLayout:
+    """从源贴图 meta 读取 pivot 与九宫格边框，缺失时使用居中与无边框。"""
+    text = meta_path.read_text(encoding="utf-8", errors="ignore")
+    pivot_match = SPRITE_PIVOT_PATTERN.search(text)
+    border_match = SPRITE_BORDER_PATTERN.search(text)
+
+    pivot_x = 0.5
+    pivot_y = 0.5
+    if pivot_match:
+        pivot_x = float(pivot_match.group(1))
+        pivot_y = float(pivot_match.group(2))
+
+    left = 0.0
+    bottom = 0.0
+    right = 0.0
+    top = 0.0
+    if border_match:
+        left = float(border_match.group(1))
+        bottom = float(border_match.group(2))
+        right = float(border_match.group(3))
+        top = float(border_match.group(4))
+
+    layout = SpriteLayout(pivot_x, pivot_y, left, bottom, right, top)
+    return layout
+
+
+def format_number(value: float) -> str:
+    """把数值写成不带多余小数位的文本。"""
+    text = f"{value:g}"
+    return text
+
+
+def patch_tpsheet(data_path: Path, source_dir: Path) -> None:
+    """把源贴图的 pivot 与九宫格边框写入 tpsheet，供 Unity 导入器读取。"""
+    layouts: dict[str, SpriteLayout] = {}
+    for png_path in sorted(source_dir.glob("*.png")):
+        meta_path = png_path.with_suffix(".png.meta")
+        if not meta_path.is_file():
+            continue
+        layouts[png_path.stem] = parse_sprite_layout(meta_path)
+
+    if not data_path.is_file():
+        return
+
+    lines = data_path.read_text(encoding="utf-8").splitlines()
+    output: list[str] = []
+    is_format_written = False
+    for line in lines:
+        stripped = line.strip()
+        has_content = bool(stripped)
+        is_comment = stripped.startswith("#") or stripped.startswith(":")
+        is_data_line = has_content and not is_comment
+        if is_data_line and not is_format_written:
+            output.append(":format=" + TPSHEET_BORDER_FORMAT)
+            output.append(":pivotpoints=enabled")
+            output.append(":borders=enabled")
+            is_format_written = True
+
+        is_managed_header = (
+            stripped.startswith(":format=")
+            or stripped.startswith(":pivotpoints=")
+            or stripped.startswith(":borders=")
+        )
+        if is_managed_header:
+            continue
+
+        if not is_data_line:
+            output.append(line)
+            continue
+
+        fields = [field.strip() for field in line.split(";")]
+        if len(fields) < 7:
+            output.append(line)
+            continue
+
+        name = fields[0]
+        layout = layouts.get(name)
+        if layout is None:
+            fields[5] = "0.5"
+            fields[6] = "0.5"
+        else:
+            fields[5] = format_number(layout.pivot_x)
+            fields[6] = format_number(layout.pivot_y)
+
+        left = 0.0
+        bottom = 0.0
+        right = 0.0
+        top = 0.0
+        if layout is not None:
+            left = layout.left
+            bottom = layout.bottom
+            right = layout.right
+            top = layout.top
+
+        patched_fields = fields[:7]
+        patched_fields.append(format_number(left))
+        patched_fields.append(format_number(right))
+        patched_fields.append(format_number(top))
+        patched_fields.append(format_number(bottom))
+        output.append(";".join(patched_fields))
+
+    if not is_format_written:
+        return
+
+    new_text = "\n".join(output) + "\n"
+    old_text = data_path.read_text(encoding="utf-8")
+    if old_text == new_text:
+        return
+
+    data_path.write_text(new_text, encoding="utf-8", newline="\n")
 
 
 def resolve_texture_packer() -> Path | None:
@@ -98,6 +228,7 @@ def pack_atlases(project_dir: Path, texture_packer: Path | None) -> int:
         ]
         print("[package_ui] 打图集：" + panel_name)
         subprocess.run(command, check=True)
+        patch_tpsheet(data_path, source)
         packed_count += 1
     return packed_count
 

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from resource.ui_package import build_unity_command
+from resource.ui_package import build_unity_command, patch_tpsheet
 
 
 def test_build_unity_command_contains_ui_arguments(tmp_path: Path) -> None:
@@ -24,3 +24,60 @@ def test_build_unity_command_contains_ui_arguments(tmp_path: Path) -> None:
     assert str(log_file) in command
     assert "BUILD_TARGET_NAME=standalone" in command
     assert "RES_OUT_PUT_DIR_PATH=" + str(output) in command
+
+
+def test_patch_tpsheet_writes_pivot_and_border(tmp_path: Path) -> None:
+    """验证 tpsheet 补丁写入源贴图的 pivot 与九宫格边框。"""
+    source_dir = tmp_path / "GMBoxPanel"
+    source_dir.mkdir()
+    (source_dir / "bg_4px_alpha.png").write_bytes(b"")
+    meta = source_dir / "bg_4px_alpha.png.meta"
+    meta.write_text(
+        "TextureImporter:\n"
+        "  spritePivot: {x: 0.25, y: 0.75}\n"
+        "  spriteBorder: {x: 6, y: 5, z: 4, w: 3}\n",
+        encoding="utf-8",
+    )
+    data = tmp_path / "GMBoxPanel.tpsheet"
+    data.write_text(
+        "#\n"
+        "# Sprite sheet: GMBoxPanel.png (308 x 124)\n"
+        "#\n"
+        "\n"
+        "bg_4px_alpha;1;4;12;12;0.5;0.5\n",
+        encoding="utf-8",
+    )
+
+    patch_tpsheet(data, source_dir)
+
+    lines = data.read_text(encoding="utf-8").splitlines()
+    assert ":format=40300" in lines
+    assert ":pivotpoints=enabled" in lines
+    assert ":borders=enabled" in lines
+    assert "bg_4px_alpha;1;4;12;12;0.25;0.75;6;4;3;5" in lines
+
+
+def test_patch_tpsheet_is_idempotent(tmp_path: Path) -> None:
+    """重复补丁不重复追加格式头与边框列。"""
+    source_dir = tmp_path / "GMBoxPanel"
+    source_dir.mkdir()
+    (source_dir / "bg2x2.png").write_bytes(b"")
+    meta = source_dir / "bg2x2.png.meta"
+    meta.write_text(
+        "TextureImporter:\n"
+        "  spriteBorder: {x: 0, y: 0, z: 0, w: 0}\n",
+        encoding="utf-8",
+    )
+    data = tmp_path / "GMBoxPanel.tpsheet"
+    data.write_text("bg2x2;1;17;16;16;0.5;0.5\n", encoding="utf-8")
+
+    patch_tpsheet(data, source_dir)
+    first_text = data.read_text(encoding="utf-8")
+    patch_tpsheet(data, source_dir)
+    second_text = data.read_text(encoding="utf-8")
+
+    assert first_text == second_text
+    assert first_text.count(":format=40300") == 1
+    assert first_text.count(":pivotpoints=enabled") == 1
+    assert first_text.count(":borders=enabled") == 1
+    assert "bg2x2;1;17;16;16;0.5;0.5;0;0;0;0" in first_text
