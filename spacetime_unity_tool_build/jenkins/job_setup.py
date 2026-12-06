@@ -1,0 +1,235 @@
+"""一键创建或更新 Jenkins 资源打包任务。
+
+在模板仓库已检出的机器上执行：
+
+    python spacetime_unity_tool_build/jenkins/job_setup.py --preset all
+
+本机 Jenkins 关闭安全校验时不需要账号；恢复登录后补 --user 与 --token。
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import http.cookiejar
+import json
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from xml.sax.saxutils import escape
+
+BASE_URL = "http://127.0.0.1:8080"
+TEMPLATE_REPO = "https://github.com/xieliujian/spacetime_game_template.git"
+DEFAULT_PYTHON = "C:/Users/xieliujian/AppData/Local/Programs/Python/Python310/python.exe"
+ENTRY_SCRIPT = "client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_res.py"
+
+PRESETS = {
+    "config": {
+        "job": "spacetime_template_Res_Config",
+        "description": "配置打包：勾选 BUILD_CONFIG 后打配表并提交资源仓库。",
+        "parameter": ("BUILD_CONFIG", "打包配表"),
+        "artifacts": "BuildRes/config/**",
+    },
+    "shader": {
+        "job": "spacetime_template_Res_Shader",
+        "description": "Shader 打包：勾选 BUILD_SHADER 后运行 Unity -BUILD_SHADER 并提交资源仓库。",
+        "parameter": ("BUILD_SHADER", "打包 Shader"),
+        "artifacts": "BuildRes/depend/**, BuildRes/*.txt",
+    },
+}
+
+DESCRIPTION_PUBLISHERS = """    <hudson.plugins.descriptionsetter.DescriptionSetterPublisher>
+      <regexp>\\[结果\\] (.*)</regexp>
+      <description>\\1</description>
+      <regexpForFailed>\\[结果\\] (.*)</regexpForFailed>
+      <descriptionForFailed>\\1</descriptionForFailed>
+      <appendMode>false</appendMode>
+    </hudson.plugins.descriptionsetter.DescriptionSetterPublisher>
+    <hudson.plugins.descriptionsetter.DescriptionSetterPublisher>
+      <regexp>__never__</regexp>
+      <description></description>
+      <regexpForFailed>Failed to connect to github.*port 443|Could not connect to server|unable to access .*github\\.com</regexpForFailed>
+      <descriptionForFailed>失败：拉取模板仓库超时（GitHub 443 无法连接），请重跑</descriptionForFailed>
+      <appendMode>false</appendMode>
+    </hudson.plugins.descriptionsetter.DescriptionSetterPublisher>
+"""
+
+_OPENER = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
+)
+
+
+def _request(
+    url: str,
+    user: str,
+    token: str,
+    *,
+    method: str = "GET",
+    data: bytes | None = None,
+    headers: dict[str, str] | None = None,
+) -> bytes:
+    """发送请求，会话 Cookie 由全局 opener 复用。"""
+    request = urllib.request.Request(url, data=data, method=method)
+    if user and token:
+        credentials = base64.b64encode(f"{user}:{token}".encode("utf-8")).decode("ascii")
+        request.add_header("Authorization", "Basic " + credentials)
+    for key, value in (headers or {}).items():
+        request.add_header(key, value)
+    with _OPENER.open(request, timeout=30) as response:
+        return response.read()
+
+
+def build_command(python: str) -> str:
+    """生成构建步骤命令：更新子模块后执行工具仓库里的打包入口。"""
+    lines = [
+        "chcp 65001 >nul",
+        'set "PYTHON_EXE=' + python + '"',
+        "git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
+        "client/spacetime_unity_tools client/spacetime_unity_packages",
+        '"%PYTHON_EXE%" ' + ENTRY_SCRIPT,
+    ]
+    return (chr(13) + chr(10)).join(lines) + chr(13) + chr(10)
+
+
+def build_job_xml(preset: dict[str, object], python: str) -> str:
+    """生成单个 Freestyle 任务的 config.xml。"""
+    parameter_name, parameter_description = preset["parameter"]
+    return f"""<?xml version='1.1' encoding='UTF-8'?>
+<project>
+  <description>{escape(preset["description"])}</description>
+  <keepDependencies>false</keepDependencies>
+  <properties>
+    <hudson.model.ParametersDefinitionProperty>
+      <parameterDefinitions>
+        <hudson.model.BooleanParameterDefinition>
+          <name>{escape(parameter_name)}</name>
+          <description>{escape(parameter_description)}</description>
+          <defaultValue>false</defaultValue>
+        </hudson.model.BooleanParameterDefinition>
+      </parameterDefinitions>
+    </hudson.model.ParametersDefinitionProperty>
+  </properties>
+  <scm class="hudson.plugins.git.GitSCM" plugin="git">
+    <configVersion>2</configVersion>
+    <userRemoteConfigs>
+      <hudson.plugins.git.UserRemoteConfig>
+        <url>{escape(TEMPLATE_REPO)}</url>
+      </hudson.plugins.git.UserRemoteConfig>
+    </userRemoteConfigs>
+    <branches>
+      <hudson.plugins.git.BranchSpec>
+        <name>*/main</name>
+      </hudson.plugins.git.BranchSpec>
+    </branches>
+    <doGenerateSubmoduleConfigurations>false</doGenerateSubmoduleConfigurations>
+    <submoduleCfg class="empty-list"/>
+    <extensions>
+      <hudson.plugins.git.extensions.impl.RelativeTargetDirectory>
+        <relativeTargetDir>src</relativeTargetDir>
+      </hudson.plugins.git.extensions.impl.RelativeTargetDirectory>
+    </extensions>
+  </scm>
+  <canRoam>true</canRoam>
+  <disabled>false</disabled>
+  <blockBuildWhenDownstreamBuilding>false</blockBuildWhenDownstreamBuilding>
+  <blockBuildWhenUpstreamBuilding>false</blockBuildWhenUpstreamBuilding>
+  <triggers/>
+  <concurrentBuild>false</concurrentBuild>
+  <builders>
+    <hudson.tasks.BatchFile>
+      <command>{escape(build_command(python))}</command>
+      <configuredLocalRules/>
+    </hudson.tasks.BatchFile>
+  </builders>
+  <publishers>
+    <hudson.tasks.ArtifactArchiver>
+      <artifacts>{escape(preset["artifacts"])}</artifacts>
+      <allowEmptyArchive>true</allowEmptyArchive>
+      <onlyIfSuccessful>false</onlyIfSuccessful>
+      <fingerprint>false</fingerprint>
+      <defaultExcludes>true</defaultExcludes>
+      <caseSensitive>true</caseSensitive>
+      <followSymlinks>true</followSymlinks>
+    </hudson.tasks.ArtifactArchiver>
+{DESCRIPTION_PUBLISHERS}  </publishers>
+  <buildWrappers/>
+</project>
+"""
+
+
+def _csrf_headers(base: str, user: str, token: str) -> dict[str, str]:
+    """取 crumb 并封装成请求头。"""
+    _request(base + "/", user, token)
+    payload = json.loads(_request(base + "/crumbIssuer/api/json", user, token).decode("utf-8"))
+    return {payload["crumbRequestField"]: payload["crumb"]}
+
+
+def apply_job(base: str, preset: dict[str, object], python: str, user: str, token: str) -> str:
+    """写入任务配置，更新失败时先删后建。"""
+    job = preset["job"]
+    headers = _csrf_headers(base, user, token)
+    xml = build_job_xml(preset, python).encode("utf-8")
+    post_headers = {**headers, "Content-Type": "application/xml; charset=UTF-8"}
+    config_url = f"{base}/job/{urllib.parse.quote(job)}/config.xml"
+
+    try:
+        _request(config_url, user, token, method="POST", data=xml, headers=post_headers)
+        return "已更新"
+    except urllib.error.HTTPError as error:
+        update_error_code = error.code
+        if update_error_code not in (404, 500):
+            raise
+
+    try:
+        _request(
+            f"{base}/job/{urllib.parse.quote(job)}/doDelete",
+            user,
+            token,
+            method="POST",
+            headers=headers,
+        )
+    except urllib.error.HTTPError as error:
+        delete_error_code = error.code
+        if delete_error_code != 404:
+            raise
+
+    _request(
+        f"{base}/createItem?name={urllib.parse.quote(job)}",
+        user,
+        token,
+        method="POST",
+        data=xml,
+        headers=post_headers,
+    )
+    return "已重建"
+
+
+def main(argv: list[str] | None = None) -> int:
+    """命令行入口。"""
+    parser = argparse.ArgumentParser(description="一键创建或更新 Jenkins 资源打包任务")
+    parser.add_argument("--preset", choices=[*PRESETS, "all"], default="all", help="任务预设")
+    parser.add_argument("--url", default=BASE_URL, help="Jenkins 地址")
+    parser.add_argument("--python", default=DEFAULT_PYTHON, help="构建步骤使用的 Python 路径")
+    parser.add_argument("--user", default="", help="Jenkins 用户名，关闭安全校验时留空")
+    parser.add_argument("--token", default="", help="Jenkins API Token，关闭安全校验时留空")
+    args = parser.parse_args(argv)
+
+    base = args.url.rstrip("/")
+    names = list(PRESETS) if args.preset == "all" else [args.preset]
+    for name in names:
+        preset = PRESETS[name]
+        try:
+            state = apply_job(base, preset, args.python, args.user, args.token)
+        except urllib.error.HTTPError as error:
+            print(f"[job_setup] {preset['job']} 失败：HTTP {error.code}", file=sys.stderr)
+            return 1
+        print(f"[job_setup] {preset['job']} {state}")
+
+    print(f"[job_setup] 完成：{base}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
