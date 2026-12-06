@@ -36,6 +36,9 @@ LOG_TAIL_LINES = 40
 TRUE_VALUES = {"1", "true", "yes", "on"}
 BUILD_TARGET = "Android"
 DEFAULT_ARCH = "ARM64"
+RESOURCE_REPO = "https://github.com/xieliujian/spacetime_game_template_res_android.git"
+RESOURCE_DIR_NAME = "Res_android"
+STREAMING_RELATIVE = "client/project/Assets/StreamingAssets"
 
 
 def _find_template_root(start: Path) -> Path | None:
@@ -135,6 +138,31 @@ def _find_release_apk(project_dir: Path) -> Path | None:
     return selected
 
 
+def _sync_resources(root: Path, work_root: Path) -> None:
+    """把 Android 资源仓库同步到工程 StreamingAssets，Unity 会把它打进 APK 的 assets 目录。"""
+    resource_dir = work_root / RESOURCE_DIR_NAME
+    is_repo_exists = (resource_dir / ".git").exists()
+    if is_repo_exists:
+        _run(["git", "-C", str(resource_dir), "fetch", "origin", "main"], resource_dir)
+        _run(["git", "-C", str(resource_dir), "reset", "--hard", "origin/main"], resource_dir)
+    else:
+        _run(["git", "clone", "--branch", "main", RESOURCE_REPO, str(resource_dir)], work_root)
+
+    streaming_dir = root / STREAMING_RELATIVE
+    streaming_dir.mkdir(parents=True, exist_ok=True)
+    for item in resource_dir.iterdir():
+        is_git_dir = item.name == ".git"
+        if is_git_dir:
+            continue
+
+        target = streaming_dir / item.name
+        if item.is_dir():
+            shutil.copytree(item, target, dirs_exist_ok=True)
+        else:
+            shutil.copy2(item, target)
+    print("[run_package_android] 资源已同步到 " + str(streaming_dir), flush=True)
+
+
 def main() -> int:
     """导出 Gradle 工程、执行 gradle 打包并收集 APK。"""
     root = _find_template_root(MODULE_DIR)
@@ -180,6 +208,8 @@ def main() -> int:
             ],
             root,
         )
+
+        _sync_resources(root, work_root)
 
         if project_dir.exists():
             print("[run_package_android] 清理上次导出的工程 " + str(project_dir), flush=True)
