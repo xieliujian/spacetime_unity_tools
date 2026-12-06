@@ -35,7 +35,7 @@ PRESETS = {
         "job": "spacetime_template_Res_Shader",
         "description": "Shader 打包：勾选 BUILD_SHADER 后运行 Unity -BUILD_SHADER 并提交资源仓库。",
         "parameter": ("BUILD_SHADER", "打包 Shader"),
-        "artifacts": "BuildRes/depend/**, BuildRes/*.txt",
+        "artifacts": "BuildRes/depend/**, BuildRes/*.txt, log/**",
     },
 }
 

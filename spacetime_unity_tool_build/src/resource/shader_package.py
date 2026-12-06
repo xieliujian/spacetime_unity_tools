@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from resource.git_repo import commit_paths, ensure_repo, push
@@ -18,6 +19,9 @@ EXECUTE_METHOD = "ST.Core.Builder.Build"
 DEFAULT_UNITY_EXE = "D:/Program Files/Unity 2022.3.35f1/Editor/Unity.exe"
 PLATFORM_NAMES = {"windows": "standalone", "android": "android", "ios": "ios"}
 DEFAULT_COMMIT_MESSAGE = "[Shader] 更新 Shader 打包产物"
+LOG_FILE_SUFFIX = "_other_shader.log"
+LOG_KEEP_COUNT = 25
+LOG_TAIL_LINES = 40
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -47,6 +51,7 @@ def build_unity_command(
     project_dir: Path,
     output_dir: Path,
     platform: str,
+    log_file: Path,
 ) -> list[str]:
     """构造 Unity 批处理命令。"""
     if not unity_exe.is_file():
@@ -62,11 +67,52 @@ def build_unity_command(
         str(project_dir),
         "-executeMethod",
         EXECUTE_METHOD,
+        "-logFile",
+        str(log_file),
         "-BUILD_SHADER",
         "BUILD_TARGET_NAME=" + resolve_platform(platform),
         "RES_OUT_PUT_DIR_PATH=" + str(output_dir),
     ]
     return command
+
+
+def resolve_log_root(explicit: Path | None) -> Path:
+    """解析日志根目录：显式指定优先，其次 Jenkins 的 WORKSPACE，最后当前目录。"""
+    if explicit is not None:
+        return explicit.resolve()
+    workspace = os.environ.get("WORKSPACE", "").strip()
+    base = Path(workspace) if workspace else Path.cwd()
+    return (base / "log").resolve()
+
+
+def build_log_name() -> str:
+    """生成日志文件名：Jenkins 用构建号，本地用时间戳。"""
+    build_number = os.environ.get("BUILD_NUMBER", "").strip()
+    if build_number.isdigit():
+        return f"{int(build_number):05d}{LOG_FILE_SUFFIX}"
+    return datetime.now().strftime("%Y%m%d_%H%M%S") + LOG_FILE_SUFFIX
+
+
+def rotate_logs(log_root: Path, keep: int = LOG_KEEP_COUNT) -> None:
+    """只保留最近的若干份日志。"""
+    logs = sorted(
+        log_root.glob("*" + LOG_FILE_SUFFIX),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    )
+    for old_log in logs[keep:]:
+        old_log.unlink()
+
+
+def print_log_tail(log_file: Path, lines: int = LOG_TAIL_LINES) -> None:
+    """失败时把 Unity 日志尾部输出到控制台。"""
+    if not log_file.is_file():
+        print(f"[package_shader] 未找到 Unity 日志：{log_file}", file=sys.stderr)
+        return
+    content = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    print(f"[package_shader] Unity 日志尾部（{log_file}）：", file=sys.stderr)
+    for line in content[-lines:]:
+        print("[unity] " + line, file=sys.stderr)
 
 
 def package_shader(
@@ -82,10 +128,15 @@ def package_shader(
     push_remote: bool = False,
     commit_message: str = "",
     timeout: float = 3600.0,
+    log_dir: Path | None = None,
 ) -> ShaderPackageResult:
     """运行 Unity Shader 打包，并按需提交资源仓库。"""
     active_unity = unity_exe or Path(os.environ.get("UNITY_EXE", DEFAULT_UNITY_EXE))
     project_root = project_dir.resolve()
+    log_root = resolve_log_root(log_dir)
+    log_root.mkdir(parents=True, exist_ok=True)
+    rotate_logs(log_root)
+    log_file = log_root / build_log_name()
 
     active_repo_dir: Path | None = None
     if repo:
@@ -98,8 +149,9 @@ def package_shader(
         target_output = output_dir.resolve()
 
     target_output.mkdir(parents=True, exist_ok=True)
-    command = build_unity_command(active_unity, project_root, target_output, platform)
+    command = build_unity_command(active_unity, project_root, target_output, platform, log_file)
     print("[package_shader] " + " ".join(command))
+    print(f"[package_shader] Unity 日志={log_file}")
 
     try:
         completed = subprocess.run(command, timeout=timeout, check=False)
@@ -107,8 +159,9 @@ def package_shader(
         raise RuntimeError("Unity Shader 打包超时") from error
 
     if completed.returncode != 0:
+        print_log_tail(log_file)
         raise RuntimeError(
-            f"Unity Shader 打包失败，退出码 {completed.returncode}"
+            f"Unity Shader 打包失败，退出码 {completed.returncode}，日志 {log_file}"
         )
 
     committed = False
@@ -143,6 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--push", action="store_true", help="提交后推送资源仓库")
     parser.add_argument("--commit-message", default="", help="提交说明")
     parser.add_argument("--timeout", type=float, default=3600.0, help="Unity 超时秒数")
+    parser.add_argument("--log-dir", default="", help="Unity 日志目录，默认 WORKSPACE/log")
     args = parser.parse_args(argv)
 
     try:
@@ -158,12 +212,14 @@ def main(argv: list[str] | None = None) -> int:
             push_remote=args.push,
             commit_message=args.commit_message,
             timeout=args.timeout,
+            log_dir=Path(args.log_dir) if args.log_dir else None,
         )
     except Exception as error:  # noqa: BLE001 - CLI 边界统一转退出码
         print(f"[package_shader] 失败：{error}", file=sys.stderr)
         return 1
 
     print(f"[package_shader] 输出={result.output_dir}")
+    print(f"[package_shader] 日志目录={resolve_log_root(Path(args.log_dir) if args.log_dir else None)}")
     return 0
 
 

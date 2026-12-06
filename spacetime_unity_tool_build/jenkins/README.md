@@ -23,8 +23,12 @@
 - 源码管理：模板仓库 main，检出到 src，检出阶段不递归子模块
 - 参数：Config 任务挂 BUILD_CONFIG，Shader 任务挂 BUILD_SHADER，默认都不勾选
 - 构建命令：chcp 65001、设置 PYTHON_EXE、更新两个子模块、执行本目录的 run_res.py
-- 归档：Config 为 BuildRes/config/**，Shader 为 BuildRes/depend/** 与 BuildRes/*.txt
+- 归档：Config 为 BuildRes/config/**，Shader 为 BuildRes/depend/**、BuildRes/*.txt 与 log/**
 - 构建描述：提取控制台的 [结果] 行；拉取超时用兜底文案
+
+## Shader 日志
+
+Unity 日志写到工作区 `log/` 目录，文件名是 `{构建号}_other_shader.log`，本地运行时用时间戳代替构建号。目录里只保留最近 25 份，Unity 失败时控制台会打印日志尾部 40 行。
 
 ## 注意
 

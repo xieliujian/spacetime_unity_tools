@@ -25,11 +25,14 @@ def test_build_unity_command_contains_shader_arguments(tmp_path: Path) -> None:
     project.mkdir()
     output = tmp_path / "BuildRes"
     output.mkdir()
+    log_file = tmp_path / "log" / "00001_other_shader.log"
 
-    command = build_unity_command(unity, project, output, "android")
+    command = build_unity_command(unity, project, output, "android", log_file)
 
     assert "-batchmode" in command
     assert "ST.Core.Builder.Build" in command
+    assert "-logFile" in command
+    assert str(log_file) in command
     assert "-BUILD_SHADER" in command
     assert "BUILD_TARGET_NAME=android" in command
     assert "RES_OUT_PUT_DIR_PATH=" + str(output) in command
