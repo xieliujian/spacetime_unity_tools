@@ -1,4 +1,4 @@
-﻿"""Jenkins Windows 独立包入口：更新模板子模块并构建 Windows Player。
+"""Jenkins Windows 独立包入口：更新模板子模块并构建 Windows Player。
 
 用法：
     python run_package_win.py
@@ -99,31 +99,43 @@ def _ensure_publish_repo(publish_dir: Path) -> None:
     )
 
 
+def _capture(command: list[str], cwd: Path) -> str:
+    """执行命令并返回去掉首尾空白的标准输出。"""
+    print("[run_package_win] " + " ".join(command), flush=True)
+    completed = subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=True)
+    return completed.stdout.strip()
+
+
 def _commit_publish_bin(publish_dir: Path, build_number: str, build_version: str) -> None:
-    """提交并推送 bin 构建产物。"""
-    _run(["git", "-C", str(publish_dir), "add", "-A", "bin"], publish_dir)
+    """提交并推送 bin 构建产物，只保留最新一次提交。"""
     status = subprocess.run(
-        ["git", "-C", str(publish_dir), "status", "--porcelain", "--", "bin"],
+        ["git", "-C", str(publish_dir), "status", "--porcelain"],
         capture_output=True,
         text=True,
         check=False,
     )
     has_changes = bool(status.stdout.strip())
     if not has_changes:
-        print("[run_package_win] bin 无变化，跳过提交", flush=True)
+        print("[run_package_win] 发布仓库无变化，跳过提交", flush=True)
         return
 
+    _run(["git", "-C", str(publish_dir), "add", "-A"], publish_dir)
+    tree = _capture(["git", "-C", str(publish_dir), "write-tree"], publish_dir)
     version_text = build_version if build_version else "local"
     message = f"[Windows] 打包 {build_number} {version_text}"
-    _run(
-        ["git", "-C", str(publish_dir), "commit", "-m", message, "--", "bin"],
+    commit = _capture(
+        ["git", "-C", str(publish_dir), "commit-tree", tree, "-m", message],
         publish_dir,
     )
     _run(
-        ["git", "-C", str(publish_dir), "push", "origin", "HEAD:" + PUBLISH_BRANCH],
+        ["git", "-C", str(publish_dir), "update-ref", "refs/heads/" + PUBLISH_BRANCH, commit],
         publish_dir,
     )
-    print("[run_package_win] bin 已提交并推送", flush=True)
+    _run(
+        ["git", "-C", str(publish_dir), "push", "--force", "origin", PUBLISH_BRANCH],
+        publish_dir,
+    )
+    print("[run_package_win] 已推送单提交历史", flush=True)
 
 
 def main() -> int:
