@@ -25,7 +25,7 @@ PUBLISH_DIR_NAME = "publish"
 UNITY_EXECUTE_METHOD = "ST.Core.PlayerBuilder.BuildWindows"
 DEFAULT_UNITY_EXE = "D:/Program Files/Unity 2022.3.35f1/Editor/Unity.exe"
 OUTPUT_RELATIVE = "bin/game.exe"
-CONFIG_RELATIVE = "BuildConfig.json"
+CONFIG_RELATIVE = "client/project/BuildConfig.json"
 LOG_SUFFIX = "_win.log"
 LOG_TAIL_LINES = 40
 TRUE_VALUES = {"1", "true", "yes", "on"}
@@ -155,7 +155,7 @@ def main() -> int:
     unity_exe = Path(os.environ.get("UNITY_EXE", DEFAULT_UNITY_EXE))
     publish_dir = Path(os.environ.get("PUBLISH_DIR", str(root.parent / PUBLISH_DIR_NAME))).resolve()
     output_path = publish_dir / OUTPUT_RELATIVE
-    config_path = publish_dir / CONFIG_RELATIVE
+    config_path = root / CONFIG_RELATIVE
     log_dir = root / "log"
     log_dir.mkdir(parents=True, exist_ok=True)
     build_number = os.environ.get("BUILD_NUMBER", "").strip()
