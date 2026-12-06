@@ -24,6 +24,7 @@ TEMPLATE_SUBMODULES = (
 )
 UNITY_EXECUTE_METHOD = "ST.Core.PlayerBuilder.BuildAndroid"
 DEFAULT_UNITY_EXE = "D:/Program Files/Unity 2022.3.35f1/Editor/Unity.exe"
+DEFAULT_GRADLE_EXE = "D:/gradle-7.6.6/bin/gradle.bat"
 PROJECT_RELATIVE = "out/android/project"
 APK_RELATIVE = "out/android/game.apk"
 CONFIG_RELATIVE = "client/project/BuildConfig.json"
@@ -82,7 +83,7 @@ def _resolve_android_java_home(unity_exe: Path) -> str:
 
 
 def _resolve_gradle_command(project_dir: Path) -> str:
-    """优先用 Unity 导出的 gradlew，其次用 GRADLE_EXE 指定的 gradle。"""
+    """按 gradlew、GRADLE_EXE、默认安装路径、PATH 的顺序解析 gradle 命令。"""
     wrapper = project_dir / "gradlew.bat"
     is_wrapper_exists = wrapper.is_file()
     if is_wrapper_exists:
@@ -90,7 +91,22 @@ def _resolve_gradle_command(project_dir: Path) -> str:
         return wrapper_text
 
     gradle_exe = os.environ.get("GRADLE_EXE", "").strip()
-    return gradle_exe
+    has_env_gradle = bool(gradle_exe)
+    if has_env_gradle:
+        return gradle_exe
+
+    # Unity 导出工程不带 gradlew，缺省用本机安装的 gradle
+    default_gradle = Path(DEFAULT_GRADLE_EXE)
+    is_default_exists = default_gradle.is_file()
+    if is_default_exists:
+        default_text = str(default_gradle)
+        return default_text
+
+    path_gradle = shutil.which("gradle")
+    if path_gradle is None:
+        return ""
+
+    return path_gradle
 
 
 def _find_release_apk(project_dir: Path) -> Path | None:
@@ -184,7 +200,8 @@ def main() -> int:
         gradle_command = _resolve_gradle_command(project_dir)
         is_gradle_missing = not gradle_command
         if is_gradle_missing:
-            print("[run_package_android] 找不到 gradlew.bat，也没有设置 GRADLE_EXE", file=sys.stderr)
+            print("[run_package_android] 找不到 gradle：gradlew.bat、GRADLE_EXE、默认路径与 PATH 都不可用",
+                file=sys.stderr)
             _report("失败：找不到 gradle，无法生成 APK")
             return 1
 

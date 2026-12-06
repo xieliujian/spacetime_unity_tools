@@ -28,7 +28,7 @@
 | run_res.py | Jenkins 构建入口：更新子模块，按参数调 package_res.py，输出构建描述行 |
 | run_audio.py | 把 FMOD 银行同步到资源仓库 |
 | run_package_win.py | 构建 Windows 玩家包并提交发布仓库 |
-| run_package_android.py | 导出 Android Gradle 工程，用 gradlew assembleRelease 出 APK，只在 Jenkins 归档 |
+| run_package_android.py | 导出 Android Gradle 工程，用 gradle assembleRelease 出 APK，只在 Jenkins 归档 |
 | job_setup.py | 写入任务的源码管理、参数、构建命令、归档路径和构建描述规则 |
 | setup_jenkins.bat | 双击入口，调用 job_setup.py --preset all |
 
@@ -55,6 +55,8 @@
 
 构建命令用 `RES_PLATFORM` 选择平台，新增平台时在 TOML 里加一节同名配置即可。
 Android 音效取 `client/art/fmod/default/Build/Mobile`，FMOD Studio 的移动平台银行导出到这里，缺失时任务直接报失败。
+
+Android 打包的 gradle 按顺序解析：导出工程里的 `gradlew.bat`、环境变量 `GRADLE_EXE`、脚本里的 `DEFAULT_GRADLE_EXE`、PATH 上的 `gradle`。
 
 ## 任务内容
 
