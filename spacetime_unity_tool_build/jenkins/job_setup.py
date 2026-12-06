@@ -24,6 +24,7 @@ TEMPLATE_REPO = "https://github.com/xieliujian/spacetime_game_template.git"
 DEFAULT_PYTHON = "C:/Users/xieliujian/AppData/Local/Programs/Python/Python310/python.exe"
 ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_res.py"
 WINDOWS_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_package_win.py"
+ANDROID_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_package_android.py"
 AUDIO_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_audio.py"
 
 PRESETS = {
@@ -59,6 +60,43 @@ PRESETS = {
         "artifacts": "BuildRes/audio/**, log/**",
         "kind": "audio",
     },
+    "android_config": {
+        "job": "spacetime_template_Android_Res_Config",
+        "description": "Android 配置打包：勾选 BUILD_CONFIG 后打配表并提交 Android 资源仓库。",
+        "parameter": ("BUILD_CONFIG", "打包配表"),
+        "artifacts": "BuildRes_android/config/**",
+        "platform": "android",
+    },
+    "android_shader": {
+        "job": "spacetime_template_Android_Res_Shader",
+        "description": "Android Shader 打包：切到 Android 目标编译 Shader 变体并提交 Android 资源仓库。",
+        "parameter": ("BUILD_SHADER", "打包 Shader"),
+        "artifacts": "BuildRes_android/depend/**, BuildRes_android/*.txt, log/**",
+        "platform": "android",
+    },
+    "android_ui": {
+        "job": "spacetime_template_Android_Res_UI",
+        "description": "Android UI 打包：切到 Android 目标打 UI bundle 并提交 Android 资源仓库。",
+        "parameter": ("BUILD_UI", "打包 UI"),
+        "artifacts": "BuildRes_android/ui/**, log/**",
+        "platform": "android",
+    },
+    "android_audio": {
+        "job": "spacetime_template_Android_Res_Audio",
+        "description": "Android 音效打包：把 Build/Android 下的 FMOD 银行同步到 Android 资源仓库。",
+        "parameter": ("BUILD_AUDIO", "打包音效"),
+        "artifacts": "BuildRes_android/audio/**, log/**",
+        "kind": "audio",
+        "platform": "android",
+    },
+    "android_pkg": {
+        "job": "spacetime_template_Android_Pkg",
+        "description": "Android 包：构建 APK 到工作区 out/android，只在 Jenkins 归档。",
+        "parameter": ("BUILD_ANDROID", "打 Android 包"),
+        "artifacts": "out/android/**, src/log/**",
+        "kind": "android",
+        "platform": "android",
+    },
 }
 
 DESCRIPTION_PUBLISHERS = """    <hudson.plugins.descriptionsetter.DescriptionSetterPublisher>
@@ -78,7 +116,13 @@ DESCRIPTION_PUBLISHERS = """    <hudson.plugins.descriptionsetter.DescriptionSet
 """
 
 VIEWS = {
-    "Android": (),
+    "Android": (
+        "spacetime_template_Android_Res_Audio",
+        "spacetime_template_Android_Res_Config",
+        "spacetime_template_Android_Res_Shader",
+        "spacetime_template_Android_Res_UI",
+        "spacetime_template_Android_Pkg",
+    ),
     "Windows": (
         "spacetime_template_Windows_Res_Audio",
         "spacetime_template_Windows_Res_Config",
@@ -123,30 +167,32 @@ def _request(
         return response.read()
 
 
-def build_command(python: str, kind: str = "resource") -> str:
+SUBMODULE_COMMAND = (
+    "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
+    "client/spacetime_unity_tools client/spacetime_unity_packages"
+)
+
+ENTRY_SCRIPTS = {
+    "resource": ENTRY_SCRIPT,
+    "audio": AUDIO_ENTRY_SCRIPT,
+    "windows": WINDOWS_ENTRY_SCRIPT,
+    "android": ANDROID_ENTRY_SCRIPT,
+}
+
+
+def build_command(python: str, kind: str = "resource", platform: str = "windows") -> str:
     """生成构建步骤命令：更新子模块后执行对应打包入口。"""
     lines = [
         "chcp 65001 >nul",
         'set "PYTHON_EXE=' + python + '"',
     ]
-    if kind == "windows":
-        lines.append(
-            "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
-            "client/spacetime_unity_tools client/spacetime_unity_packages"
-        )
-        lines.append('"%PYTHON_EXE%" ' + WINDOWS_ENTRY_SCRIPT)
-    elif kind == "audio":
-        lines.append(
-            "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
-            "client/spacetime_unity_tools client/spacetime_unity_packages"
-        )
-        lines.append('"%PYTHON_EXE%" ' + AUDIO_ENTRY_SCRIPT)
-    else:
-        lines.append(
-            "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
-            "client/spacetime_unity_tools client/spacetime_unity_packages"
-        )
-        lines.append('"%PYTHON_EXE%" ' + ENTRY_SCRIPT)
+    needs_platform_env = platform != "windows"
+    if needs_platform_env:
+        lines.append('set "RES_PLATFORM=' + platform + '"')
+
+    lines.append(SUBMODULE_COMMAND)
+    entry_script = ENTRY_SCRIPTS[kind]
+    lines.append('"%PYTHON_EXE%" ' + entry_script)
     return (chr(13) + chr(10)).join(lines) + chr(13) + chr(10)
 
 
@@ -154,6 +200,7 @@ def build_job_xml(preset: dict[str, object], python: str) -> str:
     """生成单个 Freestyle 任务的 config.xml。"""
     parameter_name, parameter_description = preset["parameter"]
     build_kind = preset.get("kind", "resource")
+    build_platform = preset.get("platform", "windows")
     return f"""<?xml version='1.1' encoding='UTF-8'?>
 <project>
   <description>{escape(preset["description"])}</description>
@@ -204,7 +251,7 @@ def build_job_xml(preset: dict[str, object], python: str) -> str:
   <concurrentBuild>false</concurrentBuild>
   <builders>
     <hudson.tasks.BatchFile>
-      <command>{escape(build_command(python, build_kind))}</command>
+      <command>{escape(build_command(python, build_kind, build_platform))}</command>
       <configuredLocalRules/>
     </hudson.tasks.BatchFile>
   </builders>

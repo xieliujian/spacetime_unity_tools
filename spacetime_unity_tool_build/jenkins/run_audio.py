@@ -5,7 +5,8 @@ Jenkins 构建步骤：
     git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive client/spacetime_unity_tools client/spacetime_unity_packages
     python client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_audio.py
 
-由 BUILD_AUDIO 参数决定是否执行，资源仓库目录固定为工作区旁的 BuildRes。
+由 BUILD_AUDIO 参数决定是否执行。RES_PLATFORM 决定银行来源与资源仓库：
+windows 用 client/art/fmod 和 res_standalone，android 用 Build/Android 和 res_android。
 """
 
 from __future__ import annotations
@@ -21,8 +22,19 @@ SUBMODULES = (
     "client/spacetime_unity_packages",
 )
 TOOL_ENTRY = MODULE_DIR.parent / "package_audio.py"
-RESOURCE_REPO = "https://github.com/xieliujian/spacetime_game_template_res_standalone.git"
-REPO_SUBDIR = "BuildRes"
+RESOURCE_REPOS = {
+    "windows": "https://github.com/xieliujian/spacetime_game_template_res_standalone.git",
+    "android": "https://github.com/xieliujian/spacetime_game_template_res_android.git",
+}
+REPO_SUBDIRS = {
+    "windows": "BuildRes",
+    "android": "BuildRes_android",
+}
+AUDIO_SOURCES = {
+    "windows": "client/art/fmod",
+    "android": "client/art/fmod/default/Build/Android",
+}
+DEFAULT_PLATFORM = "windows"
 TRUE_VALUES = {"1", "true", "yes", "on"}
 
 
@@ -55,10 +67,27 @@ def main() -> int:
         _report("失败：找不到模板仓库根目录")
         return 1
 
+    platform = os.environ.get("RES_PLATFORM", DEFAULT_PLATFORM).strip().lower()
+    resource_repo = RESOURCE_REPOS.get(platform)
+    is_platform_known = resource_repo is not None
+    if not is_platform_known:
+        print(f"[run_audio] 未知资源平台：{platform}", file=sys.stderr)
+        _report("失败：未知资源平台 " + platform)
+        return 1
+
+    repo_subdir = REPO_SUBDIRS[platform]
+    audio_source = AUDIO_SOURCES[platform]
     flag_value = os.environ.get("BUILD_AUDIO", "").strip().lower()
     is_enabled = flag_value in TRUE_VALUES
     if not is_enabled:
         _report("失败：未勾选 BUILD_AUDIO")
+        return 1
+
+    source_banks = list((root / audio_source).rglob("*.bank"))
+    has_banks = len(source_banks) > 0
+    if not has_banks:
+        print(f"[run_audio] 银行目录下没有 bank 文件：{audio_source}", file=sys.stderr)
+        _report(f"失败：{audio_source} 下没有 bank 文件")
         return 1
 
     try:
@@ -86,11 +115,11 @@ def main() -> int:
                 sys.executable,
                 str(TOOL_ENTRY),
                 "--source",
-                "client/art/fmod",
+                audio_source,
                 "--repo",
-                RESOURCE_REPO,
+                resource_repo,
                 "--repo-dir",
-                str(root.parent / REPO_SUBDIR),
+                str(root.parent / repo_subdir),
                 "--commit",
                 "--push",
             ],

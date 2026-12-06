@@ -19,15 +19,29 @@
 顶部标签页由 `VIEWS` 维护，任务按平台归类，`all` 视图始终列出全部任务。
 
 - `Windows`：包含 `spacetime_template_Windows_Res_Audio`、`spacetime_template_Windows_Res_Config`、`spacetime_template_Windows_Res_Shader`、`spacetime_template_Windows_Res_UI`、`spacetime_template_Windows_Pkg`，当前 5 个任务都是 Windows 的资源与包。
-- `Android`：暂时为空，后续接入 Android 任务时把任务名加到 `VIEWS["Android"]`。
+- `Android`：包含 `spacetime_template_Android_Res_Audio`、`spacetime_template_Android_Res_Config`、`spacetime_template_Android_Res_Shader`、`spacetime_template_Android_Res_UI`、`spacetime_template_Android_Pkg`。
 
 ## 脚本分工
 
 | 文件 | 作用 |
 | --- | --- |
 | run_res.py | Jenkins 构建入口：更新子模块，按参数调 package_res.py，输出构建描述行 |
+| run_audio.py | 把 FMOD 银行同步到资源仓库 |
+| run_package_win.py | 构建 Windows 玩家包并提交发布仓库 |
+| run_package_android.py | 导出 Android Gradle 工程，用 gradlew assembleRelease 出 APK，只在 Jenkins 归档 |
 | job_setup.py | 写入任务的源码管理、参数、构建命令、归档路径和构建描述规则 |
 | setup_jenkins.bat | 双击入口，调用 job_setup.py --preset all |
+
+## 平台资源仓库
+
+构建命令用 `RES_PLATFORM` 选择资源仓库，Windows 与 Android 各用一个仓库，互不覆盖。
+
+| 平台 | 资源仓库 | 本地工作目录 |
+| --- | --- | --- |
+| `windows` | `spacetime_game_template_res_standalone` | 工作区 `BuildRes` |
+| `android` | `spacetime_game_template_res_android` | 工作区 `BuildRes_android` |
+
+Android 音效要求 `client/art/fmod/default/Build/Android` 下已有 Android 平台银行，缺失时任务直接报失败。
 
 ## 任务内容
 

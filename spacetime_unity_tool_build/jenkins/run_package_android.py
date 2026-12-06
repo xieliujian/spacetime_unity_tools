@@ -1,0 +1,224 @@
+"""Jenkins Android 独立包入口：导出 Unity Gradle 工程，再用 gradle 生成 APK。
+
+用法：
+    python run_package_android.py
+
+流程与参考工程一致：Unity 只负责导出 Gradle 工程，APK 由 gradlew assembleRelease 产出，
+最终拷贝到工作区 out/android/game.apk，由 Jenkins 归档，不提交到任何 Git 仓库。
+签名相关环境变量由 Jenkins 凭据注入，Unity 侧直接读取，四项都提供时才启用自定义签名：
+    ANDROID_KEYSTORE_PATH、ANDROID_KEYSTORE_PASS、ANDROID_KEYALIAS_NAME、ANDROID_KEYALIAS_PASS
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+MODULE_DIR = Path(__file__).resolve().parent
+TEMPLATE_SUBMODULES = (
+    "client/spacetime_unity_tools",
+    "client/spacetime_unity_packages",
+)
+UNITY_EXECUTE_METHOD = "ST.Core.PlayerBuilder.BuildAndroid"
+DEFAULT_UNITY_EXE = "D:/Program Files/Unity 2022.3.35f1/Editor/Unity.exe"
+PROJECT_RELATIVE = "out/android/project"
+APK_RELATIVE = "out/android/game.apk"
+CONFIG_RELATIVE = "client/project/BuildConfig.json"
+GRADLE_TASK = "assembleRelease"
+APK_NAME_PREFIX = "launcher-release"
+LOG_SUFFIX = "_android.log"
+LOG_TAIL_LINES = 40
+TRUE_VALUES = {"1", "true", "yes", "on"}
+BUILD_TARGET = "Android"
+DEFAULT_ARCH = "ARM64"
+
+
+def _find_template_root(start: Path) -> Path | None:
+    """向上查找模板仓库根目录：同时存在 design/table 与 client/spacetime_unity_tools。"""
+    for candidate in (start, *start.parents):
+        has_table = (candidate / "design" / "table").is_dir()
+        has_tools = (candidate / "client" / "spacetime_unity_tools").is_dir()
+        if has_table and has_tools:
+            return candidate
+    return None
+
+
+def _report(text: str) -> None:
+    """输出 Jenkins 描述行，构建列表会显示这行内容。"""
+    print("[结果] " + text, flush=True)
+
+
+def _run(command: list[str], cwd: Path, extra_env: dict[str, str] | None = None) -> None:
+    """执行命令，失败时抛出异常。"""
+    print("[run_package_android] " + " ".join(command), flush=True)
+    subprocess.run(command, cwd=cwd, check=True, env=extra_env)
+
+
+def _print_log_tail(log_path: Path) -> None:
+    """打印 Unity 日志尾部，便于 Jenkins 控制台定位失败原因。"""
+    is_log_exists = log_path.is_file()
+    if not is_log_exists:
+        return
+
+    content = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    start_index = max(0, len(content) - LOG_TAIL_LINES)
+    for line in content[start_index:]:
+        print(line, flush=True)
+
+
+def _resolve_android_java_home(unity_exe: Path) -> str:
+    """定位 Unity 自带的 Android OpenJDK，找不到时返回空字符串。"""
+    editor_data = unity_exe.parent / "Data"
+    java_home = editor_data / "PlaybackEngines" / "AndroidPlayer" / "OpenJDK"
+    is_java_home_exists = java_home.is_dir()
+    if not is_java_home_exists:
+        return ""
+
+    java_home_text = str(java_home)
+    return java_home_text
+
+
+def _resolve_gradle_command(project_dir: Path) -> str:
+    """优先用 Unity 导出的 gradlew，其次用 GRADLE_EXE 指定的 gradle。"""
+    wrapper = project_dir / "gradlew.bat"
+    is_wrapper_exists = wrapper.is_file()
+    if is_wrapper_exists:
+        wrapper_text = str(wrapper)
+        return wrapper_text
+
+    gradle_exe = os.environ.get("GRADLE_EXE", "").strip()
+    return gradle_exe
+
+
+def _find_release_apk(project_dir: Path) -> Path | None:
+    """在导出的 Gradle 工程里查找 release APK，优先取 launcher 产物。"""
+    apk_paths = sorted(project_dir.glob("**/build/outputs/apk/release/*.apk"))
+    selected: Path | None = None
+    for apk_path in apk_paths:
+        is_launcher_apk = apk_path.name.startswith(APK_NAME_PREFIX)
+        if is_launcher_apk:
+            selected = apk_path
+            break
+
+    is_selected_missing = selected is None
+    if is_selected_missing and apk_paths:
+        selected = apk_paths[0]
+
+    return selected
+
+
+def main() -> int:
+    """导出 Gradle 工程、执行 gradle 打包并收集 APK。"""
+    root = _find_template_root(MODULE_DIR)
+    if root is None:
+        print(f"[run_package_android] 找不到模板仓库根目录，当前脚本位于 {MODULE_DIR}", file=sys.stderr)
+        _report("失败：找不到模板仓库根目录")
+        return 1
+
+    flag_value = os.environ.get("BUILD_ANDROID", "true").strip().lower()
+    is_enabled = flag_value in TRUE_VALUES
+    if not is_enabled:
+        _report("失败：未勾选 BUILD_ANDROID")
+        return 1
+
+    unity_exe = Path(os.environ.get("UNITY_EXE", DEFAULT_UNITY_EXE))
+    project_dir = root / PROJECT_RELATIVE
+    apk_path = root / APK_RELATIVE
+    config_path = root / CONFIG_RELATIVE
+    log_dir = root / "log"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    build_number = os.environ.get("BUILD_NUMBER", "").strip()
+    build_version = ""
+    is_build_number_numeric = build_number.isdigit()
+    if is_build_number_numeric:
+        build_version = "0.0." + build_number
+    log_name = build_number if build_number else "local"
+    log_path = log_dir / (log_name + LOG_SUFFIX)
+    target_arch = os.environ.get("ANDROID_ARCH", DEFAULT_ARCH).strip()
+
+    try:
+        _run(
+            [
+                "git",
+                "-c",
+                "url.https://github.com/.insteadOf=git@github.com:",
+                "submodule",
+                "update",
+                "--init",
+                "--recursive",
+                *TEMPLATE_SUBMODULES,
+            ],
+            root,
+        )
+
+        if project_dir.exists():
+            print("[run_package_android] 清理上次导出的工程 " + str(project_dir), flush=True)
+            shutil.rmtree(project_dir, ignore_errors=True)
+
+        unity_command = [
+            str(unity_exe),
+            "-batchmode",
+            "-quit",
+            "-projectPath",
+            str(root / "client" / "project"),
+            "-buildTarget",
+            BUILD_TARGET,
+            "-executeMethod",
+            UNITY_EXECUTE_METHOD,
+            "-logFile",
+            str(log_path),
+            "-BUILD_OUTPUT",
+            str(project_dir),
+            "-BUILD_CONFIG",
+            str(config_path),
+            "-BUILD_ARCH",
+            target_arch,
+        ]
+        if is_build_number_numeric:
+            unity_command.extend(["-BUILD_VERSION", build_version])
+        _run(unity_command, root)
+
+        gradle_command = _resolve_gradle_command(project_dir)
+        is_gradle_missing = not gradle_command
+        if is_gradle_missing:
+            print("[run_package_android] 找不到 gradlew.bat，也没有设置 GRADLE_EXE", file=sys.stderr)
+            _report("失败：找不到 gradle，无法生成 APK")
+            return 1
+
+        java_home = _resolve_android_java_home(unity_exe)
+        gradle_env = dict(os.environ)
+        has_java_home = bool(java_home)
+        if has_java_home:
+            gradle_env["JAVA_HOME"] = java_home
+        _run([gradle_command, GRADLE_TASK], project_dir, gradle_env)
+    except subprocess.CalledProcessError as error:
+        print(f"[run_package_android] 失败：{error}", file=sys.stderr)
+        _print_log_tail(log_path)
+        _report("失败：Android 打包，原因见控制台")
+        return 1
+
+    release_apk = _find_release_apk(project_dir)
+    is_release_missing = release_apk is None
+    if is_release_missing:
+        print("[run_package_android] gradle 执行完成但没有找到 release APK", file=sys.stderr)
+        _report("失败：gradle 没有生成 APK")
+        return 1
+
+    apk_path.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(release_apk, apk_path)
+    apk_size = apk_path.stat().st_size
+    print(f"[run_package_android] APK 输出：{apk_path}，大小 {apk_size} 字节", flush=True)
+    _report("成功：Android 打包")
+    return 0
+
+
+if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+    os.environ.setdefault("PYTHONUTF8", "1")
+    raise SystemExit(main())
+
