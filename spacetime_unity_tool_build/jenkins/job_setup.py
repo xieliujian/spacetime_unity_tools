@@ -1,4 +1,4 @@
-"""一键创建或更新 Jenkins 资源打包任务。
+"""一键创建或更新 Jenkins 资源打包任务与平台视图标签页。
 
 在模板仓库已检出的机器上执行：
 
@@ -76,6 +76,27 @@ DESCRIPTION_PUBLISHERS = """    <hudson.plugins.descriptionsetter.DescriptionSet
       <appendMode>false</appendMode>
     </hudson.plugins.descriptionsetter.DescriptionSetterPublisher>
 """
+
+VIEWS = {
+    "Android": (),
+    "Windows": (
+        "spacetime_template_Res_Audio",
+        "spacetime_template_Res_Config",
+        "spacetime_template_Res_Shader",
+        "spacetime_template_Res_UI",
+        "spacetime_template_Windows",
+    ),
+}
+
+VIEW_COLUMNS = (
+    "hudson.views.StatusColumn",
+    "hudson.views.WeatherColumn",
+    "hudson.views.JobColumn",
+    "hudson.views.LastSuccessColumn",
+    "hudson.views.LastFailureColumn",
+    "hudson.views.LastDurationColumn",
+    "hudson.views.BuildButtonColumn",
+)
 
 _OPENER = urllib.request.build_opener(
     urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
@@ -250,6 +271,85 @@ def apply_job(base: str, preset: dict[str, object], python: str, user: str, toke
     return "已重建"
 
 
+def build_view_xml(name: str, job_names: tuple[str, ...]) -> str:
+    """生成单个列表视图的 config.xml，只列出属于该视图的任务。"""
+    job_lines: list[str] = []
+    for job_name in job_names:
+        job_lines.append("      <string>" + escape(job_name) + "</string>")
+    job_block = chr(10).join(job_lines)
+
+    column_lines: list[str] = []
+    for column in VIEW_COLUMNS:
+        column_lines.append("    <" + column + "/>")
+    column_block = chr(10).join(column_lines)
+
+    xml = f"""<?xml version='1.1' encoding='UTF-8'?>
+<hudson.model.ListView>
+  <name>{escape(name)}</name>
+  <filterExecutors>false</filterExecutors>
+  <filterQueue>false</filterQueue>
+  <properties class="hudson.model.View$PropertyList"/>
+  <jobNames>
+    <comparator class="java.lang.String$CaseInsensitiveComparator"/>
+{job_block}
+  </jobNames>
+  <jobFilters/>
+  <columns>
+{column_block}
+  </columns>
+  <recurse>false</recurse>
+</hudson.model.ListView>
+"""
+    return xml
+
+
+def apply_view(base: str, name: str, job_names: tuple[str, ...], user: str, token: str) -> str:
+    """创建或更新视图标签页，视图不存在时再走创建接口。"""
+    headers = _csrf_headers(base, user, token)
+    xml = build_view_xml(name, job_names).encode("utf-8")
+    post_headers = {**headers, "Content-Type": "application/xml; charset=UTF-8"}
+    quoted_name = urllib.parse.quote(name)
+
+    try:
+        _request(
+            f"{base}/view/{quoted_name}/config.xml",
+            user,
+            token,
+            method="POST",
+            data=xml,
+            headers=post_headers,
+        )
+        return "已更新"
+    except urllib.error.HTTPError as error:
+        view_error_code = error.code
+        if view_error_code != 404:
+            raise
+
+    _request(
+        f"{base}/createView?name={quoted_name}",
+        user,
+        token,
+        method="POST",
+        data=xml,
+        headers=post_headers,
+    )
+    return "已创建"
+
+
+def apply_views(base: str, user: str, token: str) -> int:
+    """按平台创建或更新视图标签页。"""
+    for name in VIEWS:
+        job_names = VIEWS[name]
+        try:
+            state = apply_view(base, name, job_names, user, token)
+        except urllib.error.HTTPError as error:
+            print(f"[job_setup] 视图 {name} 失败：HTTP {error.code}", file=sys.stderr)
+            return 1
+        print(f"[job_setup] 视图 {name} {state}")
+
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """命令行入口。"""
     parser = argparse.ArgumentParser(description="一键创建或更新 Jenkins 资源打包任务")
@@ -258,9 +358,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--python", default=DEFAULT_PYTHON, help="构建步骤使用的 Python 路径")
     parser.add_argument("--user", default="", help="Jenkins 用户名，关闭安全校验时留空")
     parser.add_argument("--token", default="", help="Jenkins API Token，关闭安全校验时留空")
+    parser.add_argument("--views-only", action="store_true", help="只创建或更新 Android/Windows 视图标签页")
     args = parser.parse_args(argv)
 
     base = args.url.rstrip("/")
+    if args.views_only:
+        view_result = apply_views(base, args.user, args.token)
+        if view_result != 0:
+            return view_result
+        print(f"[job_setup] 完成：{base}")
+        return 0
+
     names = list(PRESETS) if args.preset == "all" else [args.preset]
     for name in names:
         preset = PRESETS[name]
@@ -270,6 +378,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[job_setup] {preset['job']} 失败：HTTP {error.code}", file=sys.stderr)
             return 1
         print(f"[job_setup] {preset['job']} {state}")
+
+    view_result = apply_views(base, args.user, args.token)
+    if view_result != 0:
+        return view_result
 
     print(f"[job_setup] 完成：{base}")
     return 0
