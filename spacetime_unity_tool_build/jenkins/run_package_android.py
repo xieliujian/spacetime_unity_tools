@@ -25,6 +25,7 @@ TEMPLATE_SUBMODULES = (
 UNITY_EXECUTE_METHOD = "ST.Core.PlayerBuilder.BuildAndroid"
 DEFAULT_UNITY_EXE = "D:/Program Files/Unity 2022.3.35f1/Editor/Unity.exe"
 DEFAULT_GRADLE_EXE = "D:/gradle-7.6.6/bin/gradle.bat"
+DEFAULT_JAVA_HOME = "C:/Program Files/Java/jdk-15"
 PROJECT_RELATIVE = "out/android/project"
 APK_RELATIVE = "out/android/game.apk"
 CONFIG_RELATIVE = "client/project/BuildConfig.json"
@@ -71,15 +72,23 @@ def _print_log_tail(log_path: Path) -> None:
 
 
 def _resolve_android_java_home(unity_exe: Path) -> str:
-    """定位 Unity 自带的 Android OpenJDK，找不到时返回空字符串。"""
+    """按 Unity OpenJDK、默认 JDK、环境变量 JAVA_HOME 的顺序定位 gradle 用的 JDK。"""
     editor_data = unity_exe.parent / "Data"
     java_home = editor_data / "PlaybackEngines" / "AndroidPlayer" / "OpenJDK"
     is_java_home_exists = java_home.is_dir()
-    if not is_java_home_exists:
-        return ""
+    if is_java_home_exists:
+        java_home_text = str(java_home)
+        return java_home_text
 
-    java_home_text = str(java_home)
-    return java_home_text
+    # Gradle 7.6 不支持 Java 21，Jenkins 环境里的 JAVA_HOME 不能直接沿用
+    default_java = Path(DEFAULT_JAVA_HOME)
+    is_default_java_exists = default_java.is_dir()
+    if is_default_java_exists:
+        default_java_text = str(default_java)
+        return default_java_text
+
+    env_java_home = os.environ.get("JAVA_HOME", "").strip()
+    return env_java_home
 
 
 def _resolve_gradle_command(project_dir: Path) -> str:
@@ -210,6 +219,7 @@ def main() -> int:
         has_java_home = bool(java_home)
         if has_java_home:
             gradle_env["JAVA_HOME"] = java_home
+        print("[run_package_android] gradle={0}，JAVA_HOME={1}".format(gradle_command, java_home), flush=True)
         _run([gradle_command, GRADLE_TASK], project_dir, gradle_env)
     except subprocess.CalledProcessError as error:
         print(f"[run_package_android] 失败：{error}", file=sys.stderr)
