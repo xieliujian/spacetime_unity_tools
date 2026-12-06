@@ -54,7 +54,7 @@
 | `android` | `spacetime_game_template_res_android` | 工作区 `BuildRes_android` |
 
 构建命令用 `RES_PLATFORM` 选择平台，新增平台时在 TOML 里加一节同名配置即可。
-Android 音效要求 `client/art/fmod/default/Build/Android` 下已有 Android 平台银行，缺失时任务直接报失败。
+Android 音效取 `client/art/fmod/default/Build/Mobile`，FMOD Studio 的移动平台银行导出到这里，缺失时任务直接报失败。
 
 ## 任务内容
 

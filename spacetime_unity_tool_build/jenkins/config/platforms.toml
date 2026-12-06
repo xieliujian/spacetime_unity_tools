@@ -21,8 +21,8 @@ label = "Android"
 resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_android.git"
 # 工作区里克隆资源仓库的目录名，与 Windows 分开避免互相覆盖
 resource_dir = "BuildRes_android"
-# FMOD 银行来源目录，需要 FMOD Studio 先构建出 Android 平台银行
-audio_source = "client/art/fmod/default/Build/Android"
+# FMOD 银行来源目录。FMOD Studio 的移动平台银行放在 Build/Mobile，Android 与 iOS 共用
+audio_source = "client/art/fmod/default/Build/Mobile"
 # Unity 构建目标，资源打包和 APK 构建都切到这个目标
 build_target = "Android"
 
