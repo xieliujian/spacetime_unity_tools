@@ -38,7 +38,6 @@ CATEGORY_PATTERN = re.compile(
     re.IGNORECASE,
 )
 UNIT_TO_KB = {"B": 1.0 / 1024.0, "KB": 1.0, "MB": 1024.0}
-REPORT_ASSET_COUNT = 10
 SHADER_CACHE_PATHS = ("Library/ShaderCache", "Library/ShaderCache.db")
 
 try:
@@ -231,7 +230,7 @@ def report_sizes(log_file: Path, output_dir: Path) -> None:
                 lines.append(f"      {category.name:<22}{category.size_kb:9.1f} KB {category.percent:5.1f}%")
             if report.assets:
                 lines.append("      原始资源体积（不含变体编译数据）：")
-                for asset in report.assets[:REPORT_ASSET_COUNT]:
+                for asset in report.assets:
                     lines.append(f"          {asset.size_kb:8.1f} KB {asset.percent:5.1f}%  {asset.path}")
 
     report_text = chr(10).join(lines) + chr(10)
