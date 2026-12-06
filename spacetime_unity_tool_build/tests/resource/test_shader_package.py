@@ -4,7 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from resource.shader_package import build_unity_command, parse_shader_sizes, resolve_platform
+from resource.shader_package import (
+    build_unity_command,
+    parse_bundle_reports,
+    parse_shader_sizes,
+    resolve_platform,
+)
 
 
 def test_resolve_platform_maps_windows_to_standalone() -> None:
@@ -56,4 +61,34 @@ def test_parse_shader_sizes_reads_unity_statistics(tmp_path: Path) -> None:
     assert sizes[0].compressed_kb == pytest.approx(26.7)
     assert sizes[0].uncompressed_kb == pytest.approx(109.0)
     assert sizes[1].uncompressed_kb == pytest.approx(4.2)
+
+
+def test_parse_bundle_reports_reads_unity_bundle_block(tmp_path: Path) -> None:
+    """验证解析 Unity 的 bundle 报告块与占用资源列表。"""
+    log_file = tmp_path / "shader.log"
+    log_file.write_text(
+        "-------------------------------------------------------------------------------\n"
+        "Bundle Name: shader_scene.assetbundle\n"
+        "Compressed Size:26.7 kb\n"
+        "Uncompressed usage by category (Percentages based on user generated assets only):\n"
+        "Shaders                31.4 kb\t 28.8% \n"
+        "Complete build size    109.0 kb\n"
+        "Used Assets and files from the Resources folder, sorted by uncompressed size:\n"
+        " 24.8 kb\t 22.7% Packages/com.spacetime.core/Shaders/Scene/SceneObjLit.shader\n"
+        "  0.2 kb\t  0.2% AssetBundle Object\n"
+        "-------------------------------------------------------------------------------\n",
+        encoding="utf-8",
+    )
+
+    reports = parse_bundle_reports(log_file)
+
+    assert len(reports) == 1
+    assert reports[0].name == "shader_scene.assetbundle"
+    assert reports[0].compressed_kb == pytest.approx(26.7)
+    assert reports[0].uncompressed_kb == pytest.approx(109.0)
+    assert [asset.path for asset in reports[0].assets] == [
+        "Packages/com.spacetime.core/Shaders/Scene/SceneObjLit.shader",
+        "AssetBundle Object",
+    ]
+    assert reports[0].assets[0].percent == pytest.approx(22.7)
 

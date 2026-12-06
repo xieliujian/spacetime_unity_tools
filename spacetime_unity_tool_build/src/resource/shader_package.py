@@ -25,10 +25,19 @@ LOG_KEEP_COUNT = 25
 LOG_TAIL_LINES = 40
 REPORT_TOP_COUNT = 20
 SHADER_SERIALIZED_PREFIX = "Serialized binary data for shader "
+BUNDLE_NAME_PREFIX = "Bundle Name:"
+BUNDLE_COMPRESSED_PREFIX = "Compressed Size:"
+BUNDLE_UNCOMPRESSED_PREFIX = "Complete build size"
+USED_ASSETS_PREFIX = "Used Assets and files from the Resources folder"
+USED_ASSET_PATTERN = re.compile(
+    r"^\s*([\d.]+)\s*(kb|mb|b)\s+([\d.]+)%\s+(\S.*)$",
+    re.IGNORECASE,
+)
 SIZE_STAT_PATTERN = re.compile(
     r"Total compressed size ([\d.]+) (B|KB|MB)\. Total uncompressed size ([\d.]+) (B|KB|MB)"
 )
 UNIT_TO_KB = {"B": 1.0 / 1024.0, "KB": 1.0, "MB": 1024.0}
+REPORT_ASSET_COUNT = 10
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -62,9 +71,97 @@ class BundleSize:
     size_kb: float
 
 
+@dataclass(frozen=True, slots=True)
+class UsedAsset:
+    """Unity 打包报告里的单个资源占用。"""
+
+    path: str
+    size_kb: float
+    percent: float
+
+
+@dataclass(frozen=True, slots=True)
+class BundleReport:
+    """Unity 打包报告里的单个 bundle 统计。"""
+
+    name: str
+    compressed_kb: float
+    uncompressed_kb: float
+    assets: tuple[UsedAsset, ...]
+
+
 def _to_kb(value: str, unit: str) -> float:
     """把体积换算成 KB。"""
     return float(value) * UNIT_TO_KB[unit]
+
+
+def _parse_size_text(text: str) -> float:
+    """解析 Unity 的 "26.7 kb" 这类体积文本。"""
+    parts = text.strip().split()
+    if len(parts) < 2:
+        return 0.0
+    return _to_kb(parts[0], parts[1].upper())
+
+
+def parse_bundle_reports(log_file: Path) -> list[BundleReport]:
+    """解析 Unity 日志里的 bundle 报告块（Bundle Name / Complete build size / Used Assets）。"""
+    if not log_file.is_file():
+        return []
+
+    reports: list[BundleReport] = []
+    name = ""
+    compressed_kb = 0.0
+    uncompressed_kb = 0.0
+    assets: list[UsedAsset] = []
+    in_used_assets = False
+
+    for raw_line in log_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.rstrip()
+        if line.startswith(BUNDLE_NAME_PREFIX):
+            name = line[len(BUNDLE_NAME_PREFIX):].strip()
+            compressed_kb = 0.0
+            uncompressed_kb = 0.0
+            assets = []
+            in_used_assets = False
+            continue
+
+        if not name:
+            continue
+
+        if line.startswith(BUNDLE_COMPRESSED_PREFIX):
+            compressed_kb = _parse_size_text(line[len(BUNDLE_COMPRESSED_PREFIX):])
+            continue
+
+        if line.startswith(BUNDLE_UNCOMPRESSED_PREFIX):
+            uncompressed_kb = _parse_size_text(line[len(BUNDLE_UNCOMPRESSED_PREFIX):])
+            continue
+
+        if line.startswith(USED_ASSETS_PREFIX):
+            in_used_assets = True
+            continue
+
+        if not in_used_assets:
+            continue
+
+        if line.strip() == "":
+            continue
+
+        matched = USED_ASSET_PATTERN.match(line)
+        if matched is not None:
+            asset_size_kb = _to_kb(matched.group(1), matched.group(2).upper())
+            assets.append(UsedAsset(matched.group(4).strip(), asset_size_kb, float(matched.group(3))))
+            continue
+
+        if set(line.strip()) == {"-"}:
+            reports.append(BundleReport(name, compressed_kb, uncompressed_kb, tuple(assets)))
+            name = ""
+            assets = []
+            in_used_assets = False
+
+    if name:
+        reports.append(BundleReport(name, compressed_kb, uncompressed_kb, tuple(assets)))
+
+    return reports
 
 
 def parse_shader_sizes(log_file: Path) -> list[ShaderSize]:
@@ -101,10 +198,11 @@ def collect_bundle_sizes(output_dir: Path) -> list[BundleSize]:
 
 
 def report_sizes(log_file: Path, output_dir: Path) -> None:
-    """把 bundle 体积和 shader 体积汇总写入日志并打印到控制台。"""
+    """把 bundle 体积、Unity 打包报告与 shader 体积写入日志并打印到控制台。"""
     bundles = collect_bundle_sizes(output_dir)
+    reports = parse_bundle_reports(log_file)
     shaders = sorted(parse_shader_sizes(log_file), key=lambda item: item.uncompressed_kb, reverse=True)
-    if not bundles and not shaders:
+    if not bundles and not reports and not shaders:
         return
 
     lines: list[str] = ["", "=== Shader 打包尺寸 ===", "bundle 文件："]
@@ -113,7 +211,17 @@ def report_sizes(log_file: Path, output_dir: Path) -> None:
     total_bundle_kb = sum(bundle.size_kb for bundle in bundles)
     lines.append(f"  bundle 合计  {total_bundle_kb:.1f} KB")
 
-    if shaders:
+    if reports:
+        lines.append("")
+        lines.append("Unity 打包报告：")
+        for report in reports:
+            lines.append(
+                f"  {report.name}  压缩 {report.compressed_kb:.1f} KB / 未压缩 {report.uncompressed_kb:.1f} KB"
+            )
+            for asset in report.assets[:REPORT_ASSET_COUNT]:
+                lines.append(f"      {asset.size_kb:8.1f} KB {asset.percent:5.1f}%  {asset.path}")
+
+    if shaders and not reports:
         total_uncompressed_kb = sum(shader.uncompressed_kb for shader in shaders)
         lines.append("")
         lines.append("shader 压缩 / 未压缩（按未压缩体积降序）：")
