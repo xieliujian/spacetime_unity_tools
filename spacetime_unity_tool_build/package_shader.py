@@ -1,7 +1,7 @@
 """Jenkins Shader 打包入口。
 
 用法：
-    python package_shader.py --project client/project --repo https://.../spacetime_game_template_res.git --repo-dir ../BuildRes --commit --push
+    python package_shader.py --project client/project --repo https://.../spacetime_game_template_res_standalone.git --repo-dir ../BuildRes --commit --push
 """
 
 from __future__ import annotations

@@ -21,7 +21,7 @@ SUBMODULES = (
     "client/spacetime_unity_packages",
 )
 TOOL_ENTRY = MODULE_DIR.parent / "package_audio.py"
-RESOURCE_REPO = "https://github.com/xieliujian/spacetime_game_template_res.git"
+RESOURCE_REPO = "https://github.com/xieliujian/spacetime_game_template_res_standalone.git"
 REPO_SUBDIR = "BuildRes"
 TRUE_VALUES = {"1", "true", "yes", "on"}
 
