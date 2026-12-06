@@ -32,15 +32,28 @@
 | job_setup.py | 写入任务的源码管理、参数、构建命令、归档路径和构建描述规则 |
 | setup_jenkins.bat | 双击入口，调用 job_setup.py --preset all |
 
-## 平台资源仓库
+## 平台配置
 
-构建命令用 `RES_PLATFORM` 选择资源仓库，Windows 与 Android 各用一个仓库，互不覆盖。
+平台差异集中放在 `config/platforms.json`，由 `platform_config.py` 读取，入口脚本里不再写死仓库地址。
+
+字段含义：
+
+| 字段 | 作用 |
+| --- | --- |
+| `label` | 平台显示名 |
+| `resource_repo` | 该平台资源仓库地址 |
+| `resource_dir` | 工作区里克隆资源仓库的目录名 |
+| `audio_source` | FMOD 银行来源目录 |
+| `build_target` | Unity 构建目标 |
+
+当前内容：
 
 | 平台 | 资源仓库 | 本地工作目录 |
 | --- | --- | --- |
 | `windows` | `spacetime_game_template_res_standalone` | 工作区 `BuildRes` |
 | `android` | `spacetime_game_template_res_android` | 工作区 `BuildRes_android` |
 
+构建命令用 `RES_PLATFORM` 选择平台，新增平台时改 JSON 并补一个同名键即可。
 Android 音效要求 `client/art/fmod/default/Build/Android` 下已有 Android 平台银行，缺失时任务直接报失败。
 
 ## 任务内容

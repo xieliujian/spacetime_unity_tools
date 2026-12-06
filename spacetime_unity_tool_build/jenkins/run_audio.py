@@ -5,8 +5,8 @@ Jenkins 构建步骤：
     git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive client/spacetime_unity_tools client/spacetime_unity_packages
     python client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_audio.py
 
-由 BUILD_AUDIO 参数决定是否执行。RES_PLATFORM 决定银行来源与资源仓库：
-windows 用 client/art/fmod 和 res_standalone，android 用 Build/Android 和 res_android。
+由 BUILD_AUDIO 参数决定是否执行。RES_PLATFORM 决定使用 config/platforms.json
+里的哪套银行来源与资源仓库。
 """
 
 from __future__ import annotations
@@ -16,25 +16,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+from platform_config import load_platform, resolve_platform_name
+
 MODULE_DIR = Path(__file__).resolve().parent
 SUBMODULES = (
     "client/spacetime_unity_tools",
     "client/spacetime_unity_packages",
 )
 TOOL_ENTRY = MODULE_DIR.parent / "package_audio.py"
-RESOURCE_REPOS = {
-    "windows": "https://github.com/xieliujian/spacetime_game_template_res_standalone.git",
-    "android": "https://github.com/xieliujian/spacetime_game_template_res_android.git",
-}
-REPO_SUBDIRS = {
-    "windows": "BuildRes",
-    "android": "BuildRes_android",
-}
-AUDIO_SOURCES = {
-    "windows": "client/art/fmod",
-    "android": "client/art/fmod/default/Build/Android",
-}
-DEFAULT_PLATFORM = "windows"
 TRUE_VALUES = {"1", "true", "yes", "on"}
 
 
@@ -67,16 +56,17 @@ def main() -> int:
         _report("失败：找不到模板仓库根目录")
         return 1
 
-    platform = os.environ.get("RES_PLATFORM", DEFAULT_PLATFORM).strip().lower()
-    resource_repo = RESOURCE_REPOS.get(platform)
-    is_platform_known = resource_repo is not None
-    if not is_platform_known:
-        print(f"[run_audio] 未知资源平台：{platform}", file=sys.stderr)
-        _report("失败：未知资源平台 " + platform)
+    platform = resolve_platform_name()
+    platform_settings = load_platform(platform)
+    is_platform_configured = platform_settings is not None
+    if not is_platform_configured:
+        print(f"[run_audio] 平台配置里没有 {platform}", file=sys.stderr)
+        _report("失败：平台配置缺少 " + platform)
         return 1
 
-    repo_subdir = REPO_SUBDIRS[platform]
-    audio_source = AUDIO_SOURCES[platform]
+    resource_repo = platform_settings["resource_repo"]
+    repo_subdir = platform_settings["resource_dir"]
+    audio_source = platform_settings["audio_source"]
     flag_value = os.environ.get("BUILD_AUDIO", "").strip().lower()
     is_enabled = flag_value in TRUE_VALUES
     if not is_enabled:

@@ -6,7 +6,7 @@ Jenkins 构建步骤：
     python client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_res.py
 
 由 BUILD_CONFIG、BUILD_SHADER、BUILD_UI 参数决定执行哪些任务。
-RES_PLATFORM 决定资源落到哪个仓库，windows 用 res_standalone，android 用 res_android。
+RES_PLATFORM 决定使用 config/platforms.json 里的哪套平台配置。
 """
 
 from __future__ import annotations
@@ -16,21 +16,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+from platform_config import load_platform, resolve_platform_name
+
 MODULE_DIR = Path(__file__).resolve().parent
 SUBMODULES = (
     "client/spacetime_unity_tools",
     "client/spacetime_unity_packages",
 )
 TOOL_ENTRY = MODULE_DIR.parent / "package_res.py"
-RESOURCE_REPOS = {
-    "windows": "https://github.com/xieliujian/spacetime_game_template_res_standalone.git",
-    "android": "https://github.com/xieliujian/spacetime_game_template_res_android.git",
-}
-REPO_SUBDIRS = {
-    "windows": "BuildRes",
-    "android": "BuildRes_android",
-}
-DEFAULT_PLATFORM = "windows"
 TASKS = (
     ("BUILD_CONFIG", "配置打包"),
     ("BUILD_SHADER", "Shader 打包"),
@@ -77,15 +70,16 @@ def main() -> int:
         _report("失败：找不到模板仓库根目录")
         return 1
 
-    platform = os.environ.get("RES_PLATFORM", DEFAULT_PLATFORM).strip().lower()
-    resource_repo = RESOURCE_REPOS.get(platform)
-    is_platform_known = resource_repo is not None
-    if not is_platform_known:
-        print(f"[run_res] 未知资源平台：{platform}", file=sys.stderr)
-        _report("失败：未知资源平台 " + platform)
+    platform = resolve_platform_name()
+    platform_settings = load_platform(platform)
+    is_platform_configured = platform_settings is not None
+    if not is_platform_configured:
+        print(f"[run_res] 平台配置里没有 {platform}", file=sys.stderr)
+        _report("失败：平台配置缺少 " + platform)
         return 1
 
-    repo_subdir = REPO_SUBDIRS[platform]
+    resource_repo = platform_settings["resource_repo"]
+    repo_subdir = platform_settings["resource_dir"]
     tasks = _selected_tasks()
     if not tasks:
         _report("失败：未勾选 BUILD_CONFIG、BUILD_SHADER 或 BUILD_UI")
