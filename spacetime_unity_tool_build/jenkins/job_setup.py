@@ -23,6 +23,7 @@ BASE_URL = "http://127.0.0.1:8080"
 TEMPLATE_REPO = "https://github.com/xieliujian/spacetime_game_template.git"
 DEFAULT_PYTHON = "C:/Users/xieliujian/AppData/Local/Programs/Python/Python310/python.exe"
 ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_res.py"
+WINDOWS_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_package_win.py"
 
 PRESETS = {
     "config": {
@@ -42,6 +43,13 @@ PRESETS = {
         "description": "UI 打包：勾选 BUILD_UI 后运行 Unity -BUILD_UI 并提交资源仓库。",
         "parameter": ("BUILD_UI", "打包 UI"),
         "artifacts": "BuildRes/ui/**, log/**",
+    },
+    "windows": {
+        "job": "spacetime_template_Windows",
+        "description": "Windows 独立包：更新子模块并构建玩家到 publish/client/default/bin。",
+        "parameter": ("BUILD_WINDOWS", "打 Windows 包"),
+        "artifacts": "src/publish/client/default/bin/**, src/log/**",
+        "kind": "windows",
     },
 }
 
@@ -86,21 +94,31 @@ def _request(
         return response.read()
 
 
-def build_command(python: str) -> str:
-    """生成构建步骤命令：更新子模块后执行工具仓库里的打包入口。"""
+def build_command(python: str, kind: str = "resource") -> str:
+    """生成构建步骤命令：更新子模块后执行对应打包入口。"""
     lines = [
         "chcp 65001 >nul",
         'set "PYTHON_EXE=' + python + '"',
-        "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
-        "client/spacetime_unity_tools client/spacetime_unity_packages",
-        '"%PYTHON_EXE%" ' + ENTRY_SCRIPT,
     ]
+    if kind == "windows":
+        lines.append(
+            "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
+            "client/spacetime_unity_tools client/spacetime_unity_packages publish/client/default/BuildRes"
+        )
+        lines.append('"%PYTHON_EXE%" ' + WINDOWS_ENTRY_SCRIPT)
+    else:
+        lines.append(
+            "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
+            "client/spacetime_unity_tools client/spacetime_unity_packages"
+        )
+        lines.append('"%PYTHON_EXE%" ' + ENTRY_SCRIPT)
     return (chr(13) + chr(10)).join(lines) + chr(13) + chr(10)
 
 
 def build_job_xml(preset: dict[str, object], python: str) -> str:
     """生成单个 Freestyle 任务的 config.xml。"""
     parameter_name, parameter_description = preset["parameter"]
+    build_kind = preset.get("kind", "resource")
     return f"""<?xml version='1.1' encoding='UTF-8'?>
 <project>
   <description>{escape(preset["description"])}</description>
@@ -151,7 +169,7 @@ def build_job_xml(preset: dict[str, object], python: str) -> str:
   <concurrentBuild>false</concurrentBuild>
   <builders>
     <hudson.tasks.BatchFile>
-      <command>{escape(build_command(python))}</command>
+      <command>{escape(build_command(python, build_kind))}</command>
       <configuredLocalRules/>
     </hudson.tasks.BatchFile>
   </builders>
