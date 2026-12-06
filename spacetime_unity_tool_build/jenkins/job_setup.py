@@ -28,32 +28,32 @@ AUDIO_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_buil
 
 PRESETS = {
     "config": {
-        "job": "spacetime_template_Res_Config",
+        "job": "spacetime_template_Windows_Res_Config",
         "description": "配置打包：勾选 BUILD_CONFIG 后打配表并提交资源仓库。",
         "parameter": ("BUILD_CONFIG", "打包配表"),
         "artifacts": "BuildRes/config/**",
     },
     "shader": {
-        "job": "spacetime_template_Res_Shader",
+        "job": "spacetime_template_Windows_Res_Shader",
         "description": "Shader 打包：勾选 BUILD_SHADER 后运行 Unity -BUILD_SHADER 并提交资源仓库。",
         "parameter": ("BUILD_SHADER", "打包 Shader"),
         "artifacts": "BuildRes/depend/**, BuildRes/*.txt, log/**",
     },
     "ui": {
-        "job": "spacetime_template_Res_UI",
+        "job": "spacetime_template_Windows_Res_UI",
         "description": "UI 打包：勾选 BUILD_UI 后运行 Unity -BUILD_UI 并提交资源仓库。",
         "parameter": ("BUILD_UI", "打包 UI"),
         "artifacts": "BuildRes/ui/**, log/**",
     },
     "windows": {
-        "job": "spacetime_template_Windows",
+        "job": "spacetime_template_Windows_Pkg",
         "description": "Windows 独立包：更新模板子模块并构建玩家到独立发布仓库的 bin。",
         "parameter": ("BUILD_WINDOWS", "打 Windows 包"),
         "artifacts": "publish/client/default/bin/**, src/log/**",
         "kind": "windows",
     },
     "audio": {
-        "job": "spacetime_template_Res_Audio",
+        "job": "spacetime_template_Windows_Res_Audio",
         "description": "音效打包：勾选 BUILD_AUDIO 后把 FMOD 银行同步到资源仓库并提交。",
         "parameter": ("BUILD_AUDIO", "打包音效"),
         "artifacts": "BuildRes/audio/**, log/**",
@@ -80,11 +80,11 @@ DESCRIPTION_PUBLISHERS = """    <hudson.plugins.descriptionsetter.DescriptionSet
 VIEWS = {
     "Android": (),
     "Windows": (
-        "spacetime_template_Res_Audio",
-        "spacetime_template_Res_Config",
-        "spacetime_template_Res_Shader",
-        "spacetime_template_Res_UI",
-        "spacetime_template_Windows",
+        "spacetime_template_Windows_Res_Audio",
+        "spacetime_template_Windows_Res_Config",
+        "spacetime_template_Windows_Res_Shader",
+        "spacetime_template_Windows_Res_UI",
+        "spacetime_template_Windows_Pkg",
     ),
 }
 

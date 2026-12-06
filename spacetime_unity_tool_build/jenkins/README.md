@@ -18,7 +18,7 @@
 
 顶部标签页由 `VIEWS` 维护，任务按平台归类，`all` 视图始终列出全部任务。
 
-- `Windows`：包含 `spacetime_template_Res_Audio`、`spacetime_template_Res_Config`、`spacetime_template_Res_Shader`、`spacetime_template_Res_UI`、`spacetime_template_Windows`，当前 5 个任务都是 Windows 的资源与包。
+- `Windows`：包含 `spacetime_template_Windows_Res_Audio`、`spacetime_template_Windows_Res_Config`、`spacetime_template_Windows_Res_Shader`、`spacetime_template_Windows_Res_UI`、`spacetime_template_Windows_Pkg`，当前 5 个任务都是 Windows 的资源与包。
 - `Android`：暂时为空，后续接入 Android 任务时把任务名加到 `VIEWS["Android"]`。
 
 ## 脚本分工
