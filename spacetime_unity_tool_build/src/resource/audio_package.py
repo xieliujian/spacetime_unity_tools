@@ -14,7 +14,7 @@ from pathlib import Path
 from resource.git_repo import commit_paths, ensure_repo, push
 
 BANK_SUFFIX = ".bank"
-SOURCE_RELATIVE = "client/project/Assets/StreamingAssets/fmod"
+SOURCE_RELATIVE = "Assets/StreamingAssets/fmod"
 REPO_AUDIO_DIR = "audio"
 BANK_LIST_NAME = "bank_list.txt"
 DEFAULT_COMMIT_MESSAGE = "[Audio] 更新音效打包产物"
