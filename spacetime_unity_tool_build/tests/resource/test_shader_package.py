@@ -6,8 +6,8 @@ import pytest
 
 from resource.shader_package import (
     build_unity_command,
+    clear_shader_cache,
     parse_bundle_reports,
-    parse_shader_sizes,
     resolve_platform,
 )
 
@@ -43,26 +43,6 @@ def test_build_unity_command_contains_shader_arguments(tmp_path: Path) -> None:
     assert "RES_OUT_PUT_DIR_PATH=" + str(output) in command
 
 
-def test_parse_shader_sizes_reads_unity_statistics(tmp_path: Path) -> None:
-    """验证从 Unity 日志解析每个 shader 的压缩与未压缩体积。"""
-    log_file = tmp_path / "shader.log"
-    log_file.write_text(
-        "Serialized binary data for shader SpaceTime/Scene/SceneObjLit in 0.00s\n"
-        "***Player size statistics***\n"
-        "Total compressed size 26.7 KB. Total uncompressed size 109.0 KB.\n"
-        "Serialized binary data for shader SpaceTime/UI/Default in 0.00s\n"
-        "Total compressed size 1.6 KB. Total uncompressed size 4.2 KB.\n",
-        encoding="utf-8",
-    )
-
-    sizes = parse_shader_sizes(log_file)
-
-    assert [size.name for size in sizes] == ["SpaceTime/Scene/SceneObjLit", "SpaceTime/UI/Default"]
-    assert sizes[0].compressed_kb == pytest.approx(26.7)
-    assert sizes[0].uncompressed_kb == pytest.approx(109.0)
-    assert sizes[1].uncompressed_kb == pytest.approx(4.2)
-
-
 def test_parse_bundle_reports_reads_unity_bundle_block(tmp_path: Path) -> None:
     """验证解析 Unity 的 bundle 报告块与占用资源列表。"""
     log_file = tmp_path / "shader.log"
@@ -86,9 +66,23 @@ def test_parse_bundle_reports_reads_unity_bundle_block(tmp_path: Path) -> None:
     assert reports[0].name == "shader_scene.assetbundle"
     assert reports[0].compressed_kb == pytest.approx(26.7)
     assert reports[0].uncompressed_kb == pytest.approx(109.0)
+    assert [(category.name, category.size_kb) for category in reports[0].categories] == [("Shaders", pytest.approx(31.4))]
     assert [asset.path for asset in reports[0].assets] == [
         "Packages/com.spacetime.core/Shaders/Scene/SceneObjLit.shader",
         "AssetBundle Object",
     ]
     assert reports[0].assets[0].percent == pytest.approx(22.7)
 
+
+
+def test_clear_shader_cache_removes_library_cache(tmp_path: Path) -> None:
+    """验证打包前清理 Shader 缓存目录。"""
+    project = tmp_path / "project"
+    cache_dir = project / "Library" / "ShaderCache"
+    cache_dir.mkdir(parents=True)
+    (cache_dir / "variants.bin").write_text("cached", encoding="utf-8")
+
+    removed = clear_shader_cache(project)
+
+    assert removed == ["Library/ShaderCache"]
+    assert not cache_dir.exists()

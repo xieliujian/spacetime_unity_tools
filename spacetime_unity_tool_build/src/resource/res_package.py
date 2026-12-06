@@ -28,6 +28,16 @@ def _env_flag(name: str) -> bool:
     return is_enabled
 
 
+def _should_clear_shader_cache(explicit: bool) -> bool:
+    """Jenkins 上默认清理 Shader 缓存，显式要求保留时除外。"""
+    if explicit:
+        return True
+    keep_cache = os.environ.get("BUILD_SHADER_KEEP_CACHE", "").strip().lower() in TRUE_VALUES
+    is_jenkins = bool(os.environ.get("BUILD_NUMBER", "").strip())
+    should_clear = is_jenkins and not keep_cache
+    return should_clear
+
+
 def resolve_tasks(config_flag: bool, shader_flag: bool) -> tuple[bool, bool]:
     """合并命令行开关与环境变量，返回要执行的配置与 Shader 任务。"""
     should_build_config = config_flag or _env_flag("BUILD_CONFIG")
@@ -55,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--branch", default="main", help="资源仓库分支")
     parser.add_argument("--commit", action="store_true", help="提交资源仓库")
     parser.add_argument("--push", action="store_true", help="推送资源仓库")
+    parser.add_argument("--clear-cache", action="store_true", help="Shader 打包前清空 Unity 缓存")
     args = parser.parse_args(argv)
 
     should_build_config, should_build_shader = resolve_tasks(args.config, args.shader)
@@ -83,10 +94,10 @@ def main(argv: list[str] | None = None) -> int:
 
         if should_build_shader:
             print("[package_res] stage=shader")
-            _run(
-                TOOL_DIR / "package_shader.py",
-                ["--project", args.project, "--platform", args.platform, *shared],
-            )
+            shader_args = ["--project", args.project, "--platform", args.platform, *shared]
+            if _should_clear_shader_cache(args.clear_cache):
+                shader_args.append("--clear-cache")
+            _run(TOOL_DIR / "package_shader.py", shader_args)
     except subprocess.CalledProcessError as error:
         print(f"[package_res] 子任务失败：{error}", file=sys.stderr)
         return 1

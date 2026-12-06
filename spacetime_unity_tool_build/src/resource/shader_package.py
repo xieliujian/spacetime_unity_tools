@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -23,8 +24,7 @@ DEFAULT_COMMIT_MESSAGE = "[Shader] 更新 Shader 打包产物"
 LOG_FILE_SUFFIX = "_other_shader.log"
 LOG_KEEP_COUNT = 25
 LOG_TAIL_LINES = 40
-REPORT_TOP_COUNT = 20
-SHADER_SERIALIZED_PREFIX = "Serialized binary data for shader "
+CATEGORY_START_PREFIX = "Uncompressed usage by category"
 BUNDLE_NAME_PREFIX = "Bundle Name:"
 BUNDLE_COMPRESSED_PREFIX = "Compressed Size:"
 BUNDLE_UNCOMPRESSED_PREFIX = "Complete build size"
@@ -33,11 +33,13 @@ USED_ASSET_PATTERN = re.compile(
     r"^\s*([\d.]+)\s*(kb|mb|b)\s+([\d.]+)%\s+(\S.*)$",
     re.IGNORECASE,
 )
-SIZE_STAT_PATTERN = re.compile(
-    r"Total compressed size ([\d.]+) (B|KB|MB)\. Total uncompressed size ([\d.]+) (B|KB|MB)"
+CATEGORY_PATTERN = re.compile(
+    r"^(.+?)\s+([\d.]+)\s*(kb|mb|b)\s+([\d.]+)%",
+    re.IGNORECASE,
 )
 UNIT_TO_KB = {"B": 1.0 / 1024.0, "KB": 1.0, "MB": 1024.0}
 REPORT_ASSET_COUNT = 10
+SHADER_CACHE_PATHS = ("Library/ShaderCache", "Library/ShaderCache.db")
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -52,15 +54,6 @@ class ShaderPackageResult:
     output_dir: Path
     committed: bool
     pushed: bool
-
-
-@dataclass(frozen=True, slots=True)
-class ShaderSize:
-    """单个 shader 的压缩与未压缩体积，单位 KB。"""
-
-    name: str
-    compressed_kb: float
-    uncompressed_kb: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,12 +74,22 @@ class UsedAsset:
 
 
 @dataclass(frozen=True, slots=True)
+class CategoryUsage:
+    """Unity 打包报告里的分类占用（纹理、Shader、文件头等）。"""
+
+    name: str
+    size_kb: float
+    percent: float
+
+
+@dataclass(frozen=True, slots=True)
 class BundleReport:
     """Unity 打包报告里的单个 bundle 统计。"""
 
     name: str
     compressed_kb: float
     uncompressed_kb: float
+    categories: tuple[CategoryUsage, ...]
     assets: tuple[UsedAsset, ...]
 
 
@@ -104,7 +107,7 @@ def _parse_size_text(text: str) -> float:
 
 
 def parse_bundle_reports(log_file: Path) -> list[BundleReport]:
-    """解析 Unity 日志里的 bundle 报告块（Bundle Name / Complete build size / Used Assets）。"""
+    """解析 Unity 日志里的 bundle 报告块（Bundle Name / 分类体积 / Used Assets）。"""
     if not log_file.is_file():
         return []
 
@@ -112,7 +115,9 @@ def parse_bundle_reports(log_file: Path) -> list[BundleReport]:
     name = ""
     compressed_kb = 0.0
     uncompressed_kb = 0.0
+    categories: list[CategoryUsage] = []
     assets: list[UsedAsset] = []
+    in_categories = False
     in_used_assets = False
 
     for raw_line in log_file.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -121,7 +126,9 @@ def parse_bundle_reports(log_file: Path) -> list[BundleReport]:
             name = line[len(BUNDLE_NAME_PREFIX):].strip()
             compressed_kb = 0.0
             uncompressed_kb = 0.0
+            categories = []
             assets = []
+            in_categories = False
             in_used_assets = False
             continue
 
@@ -132,12 +139,32 @@ def parse_bundle_reports(log_file: Path) -> list[BundleReport]:
             compressed_kb = _parse_size_text(line[len(BUNDLE_COMPRESSED_PREFIX):])
             continue
 
+        if line.startswith(CATEGORY_START_PREFIX):
+            in_categories = True
+            in_used_assets = False
+            continue
+
         if line.startswith(BUNDLE_UNCOMPRESSED_PREFIX):
             uncompressed_kb = _parse_size_text(line[len(BUNDLE_UNCOMPRESSED_PREFIX):])
+            in_categories = False
             continue
 
         if line.startswith(USED_ASSETS_PREFIX):
             in_used_assets = True
+            in_categories = False
+            continue
+
+        if in_categories:
+            matched_category = CATEGORY_PATTERN.match(line.strip())
+            if matched_category is not None:
+                category_size_kb = _to_kb(matched_category.group(2), matched_category.group(3).upper())
+                categories.append(
+                    CategoryUsage(
+                        matched_category.group(1).strip(),
+                        category_size_kb,
+                        float(matched_category.group(4)),
+                    )
+                )
             continue
 
         if not in_used_assets:
@@ -146,47 +173,28 @@ def parse_bundle_reports(log_file: Path) -> list[BundleReport]:
         if line.strip() == "":
             continue
 
-        matched = USED_ASSET_PATTERN.match(line)
-        if matched is not None:
-            asset_size_kb = _to_kb(matched.group(1), matched.group(2).upper())
-            assets.append(UsedAsset(matched.group(4).strip(), asset_size_kb, float(matched.group(3))))
+        matched_asset = USED_ASSET_PATTERN.match(line)
+        if matched_asset is not None:
+            asset_size_kb = _to_kb(matched_asset.group(1), matched_asset.group(2).upper())
+            assets.append(
+                UsedAsset(matched_asset.group(4).strip(), asset_size_kb, float(matched_asset.group(3)))
+            )
             continue
 
         if set(line.strip()) == {"-"}:
-            reports.append(BundleReport(name, compressed_kb, uncompressed_kb, tuple(assets)))
+            reports.append(
+                BundleReport(name, compressed_kb, uncompressed_kb, tuple(categories), tuple(assets))
+            )
             name = ""
+            categories = []
             assets = []
+            in_categories = False
             in_used_assets = False
 
     if name:
-        reports.append(BundleReport(name, compressed_kb, uncompressed_kb, tuple(assets)))
+        reports.append(BundleReport(name, compressed_kb, uncompressed_kb, tuple(categories), tuple(assets)))
 
     return reports
-
-
-def parse_shader_sizes(log_file: Path) -> list[ShaderSize]:
-    """从 Unity 日志里解析每个 shader 的压缩与未压缩体积。"""
-    if not log_file.is_file():
-        return []
-
-    sizes: list[ShaderSize] = []
-    pending_name = ""
-    for line in log_file.read_text(encoding="utf-8", errors="replace").splitlines():
-        if line.startswith(SHADER_SERIALIZED_PREFIX):
-            tail = line[len(SHADER_SERIALIZED_PREFIX):]
-            pending_name = tail.split(" in ")[0].strip()
-            continue
-
-        matched = SIZE_STAT_PATTERN.search(line)
-        if matched is None or not pending_name:
-            continue
-
-        compressed_kb = _to_kb(matched.group(1), matched.group(2))
-        uncompressed_kb = _to_kb(matched.group(3), matched.group(4))
-        sizes.append(ShaderSize(pending_name, compressed_kb, uncompressed_kb))
-        pending_name = ""
-
-    return sizes
 
 
 def collect_bundle_sizes(output_dir: Path) -> list[BundleSize]:
@@ -198,11 +206,10 @@ def collect_bundle_sizes(output_dir: Path) -> list[BundleSize]:
 
 
 def report_sizes(log_file: Path, output_dir: Path) -> None:
-    """把 bundle 体积、Unity 打包报告与 shader 体积写入日志并打印到控制台。"""
+    """把 bundle 体积与 Unity 打包报告写入日志并打印到控制台。"""
     bundles = collect_bundle_sizes(output_dir)
     reports = parse_bundle_reports(log_file)
-    shaders = sorted(parse_shader_sizes(log_file), key=lambda item: item.uncompressed_kb, reverse=True)
-    if not bundles and not reports and not shaders:
+    if not bundles and not reports:
         return
 
     lines: list[str] = ["", "=== Shader 打包尺寸 ===", "bundle 文件："]
@@ -213,29 +220,23 @@ def report_sizes(log_file: Path, output_dir: Path) -> None:
 
     if reports:
         lines.append("")
-        lines.append("Unity 打包报告：")
+        lines.append("Unity 打包报告（压缩尺寸含变体编译数据）：")
         for report in reports:
             lines.append(
                 f"  {report.name}  压缩 {report.compressed_kb:.1f} KB / 未压缩 {report.uncompressed_kb:.1f} KB"
             )
-            for asset in report.assets[:REPORT_ASSET_COUNT]:
-                lines.append(f"      {asset.size_kb:8.1f} KB {asset.percent:5.1f}%  {asset.path}")
+            for category in report.categories:
+                if category.size_kb <= 0.0:
+                    continue
+                lines.append(f"      {category.name:<22}{category.size_kb:9.1f} KB {category.percent:5.1f}%")
+            if report.assets:
+                lines.append("      原始资源体积（不含变体编译数据）：")
+                for asset in report.assets[:REPORT_ASSET_COUNT]:
+                    lines.append(f"          {asset.size_kb:8.1f} KB {asset.percent:5.1f}%  {asset.path}")
 
-    if shaders and not reports:
-        total_uncompressed_kb = sum(shader.uncompressed_kb for shader in shaders)
-        lines.append("")
-        lines.append("shader 压缩 / 未压缩（按未压缩体积降序）：")
-        for shader in shaders:
-            percent = shader.uncompressed_kb / total_uncompressed_kb * 100.0 if total_uncompressed_kb else 0.0
-            lines.append(
-                f"  {shader.compressed_kb:8.1f} KB / {shader.uncompressed_kb:8.1f} KB"
-                f"  {percent:5.1f}%  {shader.name}"
-            )
-        lines.append(f"  shader 未压缩合计  {total_uncompressed_kb:.1f} KB")
-
-    report = chr(10).join(lines) + chr(10)
+    report_text = chr(10).join(lines) + chr(10)
     with log_file.open("a", encoding="utf-8") as handle:
-        handle.write(report)
+        handle.write(report_text)
 
     print("[package_shader] " + lines[2])
     for line in lines[3:]:
@@ -278,6 +279,24 @@ def build_unity_command(
         "RES_OUT_PUT_DIR_PATH=" + str(output_dir),
     ]
     return command
+
+
+def clear_shader_cache(project_dir: Path) -> list[str]:
+    """删除 Unity Shader 缓存，强制重新编译变体。"""
+    removed: list[str] = []
+    for relative in SHADER_CACHE_PATHS:
+        target = project_dir / relative
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+            removed.append(relative)
+        elif target.is_file():
+            target.unlink(missing_ok=True)
+            removed.append(relative)
+    if removed:
+        print("[package_shader] 已清理 Shader 缓存：" + "，".join(removed))
+    else:
+        print("[package_shader] 未找到 Shader 缓存，跳过清理")
+    return removed
 
 
 def resolve_log_root(explicit: Path | None) -> Path:
@@ -333,10 +352,14 @@ def package_shader(
     commit_message: str = "",
     timeout: float = 3600.0,
     log_dir: Path | None = None,
+    clear_cache: bool = False,
 ) -> ShaderPackageResult:
     """运行 Unity Shader 打包，并按需提交资源仓库。"""
     active_unity = unity_exe or Path(os.environ.get("UNITY_EXE", DEFAULT_UNITY_EXE))
     project_root = project_dir.resolve()
+    if clear_cache:
+        clear_shader_cache(project_root)
+
     log_root = resolve_log_root(log_dir)
     log_root.mkdir(parents=True, exist_ok=True)
     rotate_logs(log_root)
@@ -403,6 +426,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--commit-message", default="", help="提交说明")
     parser.add_argument("--timeout", type=float, default=3600.0, help="Unity 超时秒数")
     parser.add_argument("--log-dir", default="", help="Unity 日志目录，默认 WORKSPACE/log")
+    parser.add_argument("--clear-cache", action="store_true", help="打包前清空 Unity Shader 缓存")
     args = parser.parse_args(argv)
 
     try:
@@ -419,6 +443,7 @@ def main(argv: list[str] | None = None) -> int:
             commit_message=args.commit_message,
             timeout=args.timeout,
             log_dir=Path(args.log_dir) if args.log_dir else None,
+            clear_cache=args.clear_cache,
         )
     except Exception as error:  # noqa: BLE001 - CLI 边界统一转退出码
         print(f"[package_shader] 失败：{error}", file=sys.stderr)
