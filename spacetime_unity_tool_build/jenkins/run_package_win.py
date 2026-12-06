@@ -24,7 +24,7 @@ PUBLISH_BRANCH = "main"
 PUBLISH_DIR_NAME = "publish"
 UNITY_EXECUTE_METHOD = "ST.Core.PlayerBuilder.BuildWindows"
 DEFAULT_UNITY_EXE = "D:/Program Files/Unity 2022.3.35f1/Editor/Unity.exe"
-OUTPUT_RELATIVE = "bin/game.exe"
+OUTPUT_RELATIVE = "client/default/bin/game.exe"
 CONFIG_RELATIVE = "client/project/BuildConfig.json"
 LOG_SUFFIX = "_win.log"
 LOG_TAIL_LINES = 40
@@ -82,7 +82,7 @@ def _ensure_publish_repo(publish_dir: Path) -> None:
             publish_dir.parent,
         )
 
-    _run(["git", "-C", str(publish_dir), "clean", "-fd", "bin"], publish_dir)
+    _run(["git", "-C", str(publish_dir), "clean", "-fd", "client/default/bin"], publish_dir)
     _run(
         [
             "git",
@@ -93,7 +93,7 @@ def _ensure_publish_repo(publish_dir: Path) -> None:
             "--remote",
             "--init",
             "--recursive",
-            "BuildRes",
+            "client/default/BuildRes",
         ],
         publish_dir,
     )

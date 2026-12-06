@@ -48,7 +48,7 @@ PRESETS = {
         "job": "spacetime_template_Windows",
         "description": "Windows 独立包：更新模板子模块并构建玩家到独立发布仓库的 bin。",
         "parameter": ("BUILD_WINDOWS", "打 Windows 包"),
-        "artifacts": "publish/bin/**, src/log/**",
+        "artifacts": "publish/client/default/bin/**, src/log/**",
         "kind": "windows",
     },
 }
