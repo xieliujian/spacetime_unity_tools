@@ -26,6 +26,7 @@ PUBLISH_DIR_NAME = "publish"
 UNITY_EXECUTE_METHOD = "ST.Core.PlayerBuilder.BuildWindows"
 DEFAULT_UNITY_EXE = "D:/Program Files/Unity 2022.3.35f1/Editor/Unity.exe"
 OUTPUT_RELATIVE = "client/default/bin/game.exe"
+OUTPUT_BIN_DIR = "client/default/bin"
 CONFIG_RELATIVE = "client/project/BuildConfig.json"
 LOG_SUFFIX = "_win.log"
 LOG_TAIL_LINES = 40
@@ -85,6 +86,7 @@ def _ensure_publish_repo(publish_dir: Path) -> None:
         )
 
     _run(["git", "-C", str(publish_dir), "clean", "-fd", "client/default/bin"], publish_dir)
+    _remove_dir(publish_dir / OUTPUT_BIN_DIR)
     _remove_legacy_publish_paths(publish_dir)
     _run(
         [
@@ -110,6 +112,16 @@ def _remove_legacy_publish_paths(publish_dir: Path) -> None:
         if is_legacy_exists:
             shutil.rmtree(legacy_path, ignore_errors=True)
             print("[run_package_win] 已清理旧路径 " + name, flush=True)
+
+
+def _remove_dir(target_dir: Path) -> None:
+    """删除上一次构建的输出目录，避免已跟踪的残留文件被打进新包。"""
+    is_dir_exists = target_dir.exists()
+    if not is_dir_exists:
+        return
+
+    shutil.rmtree(target_dir, ignore_errors=True)
+    print("[run_package_win] 已清理构建输出目录 " + str(target_dir), flush=True)
 
 
 def _capture(command: list[str], cwd: Path) -> str:
