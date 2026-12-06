@@ -20,7 +20,7 @@ SUBMODULES = (
     "client/spacetime_unity_tools",
     "client/spacetime_unity_packages",
 )
-TOOL_ENTRY_NAME = "spacetime_unity_tool_build/package_res.py"
+TOOL_ENTRY = MODULE_DIR.parent / "package_res.py"
 RESOURCE_REPO = "https://github.com/xieliujian/spacetime_game_template_res.git"
 REPO_SUBDIR = "BuildRes"
 TASKS = (
@@ -72,8 +72,6 @@ def main() -> int:
     if not tasks:
         _report("失败：未勾选 BUILD_CONFIG 或 BUILD_SHADER")
 
-    tool_entry = root / "client" / TOOL_ENTRY_NAME
-
     try:
         _run(
             [
@@ -89,14 +87,14 @@ def main() -> int:
             root,
         )
 
-        if not tool_entry.is_file():
-            print(f"[run_res] 找不到工具入口：{tool_entry}", file=sys.stderr)
+        if not TOOL_ENTRY.is_file():
+            print(f"[run_res] 找不到工具入口：{TOOL_ENTRY}", file=sys.stderr)
             _report("失败：找不到 package_res.py 工具入口")
             return 1
 
         command = [
             sys.executable,
-            str(tool_entry),
+            str(TOOL_ENTRY),
             "--input",
             "design/table",
             "--project",
