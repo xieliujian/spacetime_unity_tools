@@ -30,6 +30,8 @@
 
 Unity 日志写到工作区 `log/` 目录，文件名是 `{构建号}_other_shader.log`，本地运行时用时间戳代替构建号。目录里只保留最近 25 份，Unity 失败时控制台会打印日志尾部 40 行。
 
+打包结束会在控制台打印每个 bundle 的编译尺寸（Compressed Size、未压缩大小）和分类占用（Shaders、File headers 等），这些是 Unity 编译变体后的真实结果。
+
 Jenkins 上每次 Shader 打包会先清空 Library/ShaderCache，强制重新编译 Shader 变体；设置 BUILD_SHADER_KEEP_CACHE=true 可以保留缓存加速。
 
 ## 注意

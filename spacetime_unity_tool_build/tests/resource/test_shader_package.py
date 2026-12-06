@@ -1,10 +1,15 @@
-"""Shader 打包命令构造的回归测试。"""
+"""Shader 打包命令与尺寸解析的回归测试。"""
 
 from pathlib import Path
 
 import pytest
 
-from resource.shader_package import build_unity_command, clear_shader_cache, resolve_platform
+from resource.shader_package import (
+    build_unity_command,
+    clear_shader_cache,
+    parse_bundle_sizes,
+    resolve_platform,
+)
 
 
 def test_resolve_platform_maps_windows_to_standalone() -> None:
@@ -49,3 +54,32 @@ def test_clear_shader_cache_removes_library_cache(tmp_path: Path) -> None:
 
     assert removed == ["Library/ShaderCache"]
     assert not cache_dir.exists()
+
+
+def test_parse_bundle_sizes_reads_compiled_size(tmp_path: Path) -> None:
+    """验证解析 Unity 的编译尺寸与分类占用，忽略源文件清单。"""
+    log_file = tmp_path / "shader.log"
+    log_file.write_text(
+        "-------------------------------------------------------------------------------\n"
+        "Bundle Name: shader_scene.assetbundle\n"
+        "Compressed Size:1.2 mb\n"
+        "Uncompressed usage by category (Percentages based on user generated assets only):\n"
+        "Shaders                2.1 mb\t 95.0% \n"
+        "File headers           93.3 kb\t  4.2% \n"
+        "Total User Assets      2.2 mb\t100.0% \n"
+        "Complete build size    2.2 mb\n"
+        "Used Assets and files from the Resources folder, sorted by uncompressed size:\n"
+        " 1011.2 kb\t 45.0% Assets/LingRen/Shader/Scene/SceneObjBaseLit.shader\n"
+        "-------------------------------------------------------------------------------\n",
+        encoding="utf-8",
+    )
+
+    reports = parse_bundle_sizes(log_file)
+
+    assert len(reports) == 1
+    assert reports[0].name == "shader_scene.assetbundle"
+    assert reports[0].compressed_kb == pytest.approx(1228.8)
+    assert reports[0].uncompressed_kb == pytest.approx(2252.8)
+    shaders = [item for item in reports[0].categories if item[0] == "Shaders"][0]
+    assert shaders[1] == pytest.approx(2150.4)
+    assert shaders[2] == pytest.approx(95.0)

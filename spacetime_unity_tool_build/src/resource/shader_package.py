@@ -49,7 +49,120 @@ def resolve_platform(value: str) -> str:
     return PLATFORM_NAMES[key]
 
 
+BUNDLE_NAME_PREFIX = "Bundle Name:"
+BUNDLE_COMPRESSED_PREFIX = "Compressed Size:"
+BUNDLE_UNCOMPRESSED_PREFIX = "Complete build size"
+CATEGORY_START_PREFIX = "Uncompressed usage by category"
+CATEGORY_PATTERN = re.compile(r"^(.+?)\s+([\d.]+)\s*(kb|mb|b)\s+([\d.]+)%", re.IGNORECASE)
+UNIT_TO_KB = {"B": 1.0 / 1024.0, "KB": 1.0, "MB": 1024.0}
+
+
+@dataclass(frozen=True, slots=True)
+class BundleSizeReport:
+    """Unity 编译后的单个 bundle 尺寸与分类占用。"""
+
+    name: str
+    compressed_kb: float
+    uncompressed_kb: float
+    categories: tuple[tuple[str, float, float], ...]
+
+
+def _to_kb(value: str, unit: str) -> float:
+    """把 Unity 的体积文本换算成 KB。"""
+    return float(value) * UNIT_TO_KB[unit]
+
+
+def _parse_size_text(text: str) -> float:
+    """解析 "1.2 mb" 这类体积文本。"""
+    parts = text.strip().split()
+    if len(parts) < 2:
+        return 0.0
+    return _to_kb(parts[0], parts[1].upper())
+
+
+def parse_bundle_sizes(log_file: Path) -> list[BundleSizeReport]:
+    """解析 Unity 日志里的 bundle 编译尺寸与分类占用，忽略源文件清单。"""
+    if not log_file.is_file():
+        return []
+
+    reports: list[BundleSizeReport] = []
+    name = ""
+    compressed_kb = 0.0
+    uncompressed_kb = 0.0
+    categories: list[tuple[str, float, float]] = []
+    in_categories = False
+
+    for raw_line in log_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.rstrip()
+        if line.startswith(BUNDLE_NAME_PREFIX):
+            name = line[len(BUNDLE_NAME_PREFIX):].strip()
+            compressed_kb = 0.0
+            uncompressed_kb = 0.0
+            categories = []
+            in_categories = False
+            continue
+
+        if not name:
+            continue
+
+        if line.startswith(BUNDLE_COMPRESSED_PREFIX):
+            compressed_kb = _parse_size_text(line[len(BUNDLE_COMPRESSED_PREFIX):])
+            continue
+
+        if line.startswith(CATEGORY_START_PREFIX):
+            in_categories = True
+            continue
+
+        if line.startswith(BUNDLE_UNCOMPRESSED_PREFIX):
+            uncompressed_kb = _parse_size_text(line[len(BUNDLE_UNCOMPRESSED_PREFIX):])
+            in_categories = False
+            continue
+
+        if in_categories:
+            matched = CATEGORY_PATTERN.match(line.strip())
+            if matched is not None:
+                categories.append(
+                    (
+                        matched.group(1).strip(),
+                        _to_kb(matched.group(2), matched.group(3).upper()),
+                        float(matched.group(4)),
+                    )
+                )
+            continue
+
+        if set(line.strip()) == {"-"}:
+            reports.append(
+                BundleSizeReport(name, compressed_kb, uncompressed_kb, tuple(categories))
+            )
+            name = ""
+            categories = []
+
+    if name:
+        reports.append(BundleSizeReport(name, compressed_kb, uncompressed_kb, tuple(categories)))
+
+    return reports
+
+
+def print_bundle_sizes(log_file: Path) -> None:
+    """打印 Unity 编译后的 bundle 尺寸与分类占用。"""
+    reports = parse_bundle_sizes(log_file)
+    if not reports:
+        return
+
+    print("[package_shader] Unity 编译尺寸（含变体编译数据）：")
+    for report in reports:
+        print(
+            f"  {report.name}  压缩 {report.compressed_kb:.1f} KB / 未压缩 {report.uncompressed_kb:.1f} KB"
+        )
+        for category_name, size_kb, percent in report.categories:
+            is_total = category_name.startswith("Total ")
+            if size_kb <= 0.0 or is_total:
+                continue
+            print(f"      {category_name:<22}{size_kb:9.1f} KB {percent:5.1f}%")
+
+
 def build_unity_command(
+
     unity_exe: Path,
     project_dir: Path,
     output_dir: Path,
@@ -188,6 +301,8 @@ def package_shader(
         raise RuntimeError(
             f"Unity Shader 打包失败，退出码 {completed.returncode}，日志 {log_file}"
         )
+
+    print_bundle_sizes(log_file)
 
     committed = False
     pushed = False
