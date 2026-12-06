@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from resource.shader_package import build_unity_command, resolve_platform
+from resource.shader_package import build_unity_command, parse_shader_sizes, resolve_platform
 
 
 def test_resolve_platform_maps_windows_to_standalone() -> None:
@@ -36,4 +36,24 @@ def test_build_unity_command_contains_shader_arguments(tmp_path: Path) -> None:
     assert "-BUILD_SHADER" in command
     assert "BUILD_TARGET_NAME=android" in command
     assert "RES_OUT_PUT_DIR_PATH=" + str(output) in command
+
+
+def test_parse_shader_sizes_reads_unity_statistics(tmp_path: Path) -> None:
+    """验证从 Unity 日志解析每个 shader 的压缩与未压缩体积。"""
+    log_file = tmp_path / "shader.log"
+    log_file.write_text(
+        "Serialized binary data for shader SpaceTime/Scene/SceneObjLit in 0.00s\n"
+        "***Player size statistics***\n"
+        "Total compressed size 26.7 KB. Total uncompressed size 109.0 KB.\n"
+        "Serialized binary data for shader SpaceTime/UI/Default in 0.00s\n"
+        "Total compressed size 1.6 KB. Total uncompressed size 4.2 KB.\n",
+        encoding="utf-8",
+    )
+
+    sizes = parse_shader_sizes(log_file)
+
+    assert [size.name for size in sizes] == ["SpaceTime/Scene/SceneObjLit", "SpaceTime/UI/Default"]
+    assert sizes[0].compressed_kb == pytest.approx(26.7)
+    assert sizes[0].uncompressed_kb == pytest.approx(109.0)
+    assert sizes[1].uncompressed_kb == pytest.approx(4.2)
 

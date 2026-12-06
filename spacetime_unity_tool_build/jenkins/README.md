@@ -30,6 +30,8 @@
 
 Unity 日志写到工作区 `log/` 目录，文件名是 `{构建号}_other_shader.log`，本地运行时用时间戳代替构建号。目录里只保留最近 25 份，Unity 失败时控制台会打印日志尾部 40 行。
 
+打包结束后会统计尺寸并追加到日志末尾：每个 assetbundle 的文件体积，以及每个 shader 的压缩与未压缩体积（按未压缩降序）。同样的汇总会打印到 Jenkins 控制台。
+
 ## 注意
 
 - 构建描述依赖 Jenkins 插件 description-setter。

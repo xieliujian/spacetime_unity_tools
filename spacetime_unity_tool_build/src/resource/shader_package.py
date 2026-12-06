@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -22,6 +23,12 @@ DEFAULT_COMMIT_MESSAGE = "[Shader] 更新 Shader 打包产物"
 LOG_FILE_SUFFIX = "_other_shader.log"
 LOG_KEEP_COUNT = 25
 LOG_TAIL_LINES = 40
+REPORT_TOP_COUNT = 20
+SHADER_SERIALIZED_PREFIX = "Serialized binary data for shader "
+SIZE_STAT_PATTERN = re.compile(
+    r"Total compressed size ([\d.]+) (B|KB|MB)\. Total uncompressed size ([\d.]+) (B|KB|MB)"
+)
+UNIT_TO_KB = {"B": 1.0 / 1024.0, "KB": 1.0, "MB": 1024.0}
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -36,6 +43,95 @@ class ShaderPackageResult:
     output_dir: Path
     committed: bool
     pushed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ShaderSize:
+    """单个 shader 的压缩与未压缩体积，单位 KB。"""
+
+    name: str
+    compressed_kb: float
+    uncompressed_kb: float
+
+
+@dataclass(frozen=True, slots=True)
+class BundleSize:
+    """单个 AssetBundle 文件的体积，单位 KB。"""
+
+    name: str
+    size_kb: float
+
+
+def _to_kb(value: str, unit: str) -> float:
+    """把体积换算成 KB。"""
+    return float(value) * UNIT_TO_KB[unit]
+
+
+def parse_shader_sizes(log_file: Path) -> list[ShaderSize]:
+    """从 Unity 日志里解析每个 shader 的压缩与未压缩体积。"""
+    if not log_file.is_file():
+        return []
+
+    sizes: list[ShaderSize] = []
+    pending_name = ""
+    for line in log_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith(SHADER_SERIALIZED_PREFIX):
+            tail = line[len(SHADER_SERIALIZED_PREFIX):]
+            pending_name = tail.split(" in ")[0].strip()
+            continue
+
+        matched = SIZE_STAT_PATTERN.search(line)
+        if matched is None or not pending_name:
+            continue
+
+        compressed_kb = _to_kb(matched.group(1), matched.group(2))
+        uncompressed_kb = _to_kb(matched.group(3), matched.group(4))
+        sizes.append(ShaderSize(pending_name, compressed_kb, uncompressed_kb))
+        pending_name = ""
+
+    return sizes
+
+
+def collect_bundle_sizes(output_dir: Path) -> list[BundleSize]:
+    """统计输出目录下 AssetBundle 文件体积。"""
+    bundles: list[BundleSize] = []
+    for path in sorted(output_dir.rglob("*.assetbundle")):
+        bundles.append(BundleSize(path.name, path.stat().st_size / 1024.0))
+    return bundles
+
+
+def report_sizes(log_file: Path, output_dir: Path) -> None:
+    """把 bundle 体积和 shader 体积汇总写入日志并打印到控制台。"""
+    bundles = collect_bundle_sizes(output_dir)
+    shaders = sorted(parse_shader_sizes(log_file), key=lambda item: item.uncompressed_kb, reverse=True)
+    if not bundles and not shaders:
+        return
+
+    lines: list[str] = ["", "=== Shader 打包尺寸 ===", "bundle 文件："]
+    for bundle in bundles:
+        lines.append(f"  {bundle.name}  {bundle.size_kb:.1f} KB")
+    total_bundle_kb = sum(bundle.size_kb for bundle in bundles)
+    lines.append(f"  bundle 合计  {total_bundle_kb:.1f} KB")
+
+    if shaders:
+        total_uncompressed_kb = sum(shader.uncompressed_kb for shader in shaders)
+        lines.append("")
+        lines.append("shader 压缩 / 未压缩（按未压缩体积降序）：")
+        for shader in shaders:
+            percent = shader.uncompressed_kb / total_uncompressed_kb * 100.0 if total_uncompressed_kb else 0.0
+            lines.append(
+                f"  {shader.compressed_kb:8.1f} KB / {shader.uncompressed_kb:8.1f} KB"
+                f"  {percent:5.1f}%  {shader.name}"
+            )
+        lines.append(f"  shader 未压缩合计  {total_uncompressed_kb:.1f} KB")
+
+    report = chr(10).join(lines) + chr(10)
+    with log_file.open("a", encoding="utf-8") as handle:
+        handle.write(report)
+
+    print("[package_shader] " + lines[2])
+    for line in lines[3:]:
+        print("[package_shader] " + line)
 
 
 def resolve_platform(value: str) -> str:
@@ -163,6 +259,8 @@ def package_shader(
         raise RuntimeError(
             f"Unity Shader 打包失败，退出码 {completed.returncode}，日志 {log_file}"
         )
+
+    report_sizes(log_file, target_output)
 
     committed = False
     pushed = False
