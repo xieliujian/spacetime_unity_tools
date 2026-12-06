@@ -85,8 +85,8 @@ def main() -> int:
             [
                 sys.executable,
                 str(TOOL_ENTRY),
-                "--project",
-                "client/project",
+                "--source",
+                "client/art/fmod",
                 "--repo",
                 RESOURCE_REPO,
                 "--repo-dir",

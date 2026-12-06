@@ -14,7 +14,7 @@ from pathlib import Path
 from resource.git_repo import commit_paths, ensure_repo, push
 
 BANK_SUFFIX = ".bank"
-SOURCE_RELATIVE = "Assets/StreamingAssets/fmod"
+DEFAULT_SOURCE = "client/art/fmod"
 REPO_AUDIO_DIR = "audio"
 BANK_LIST_NAME = "bank_list.txt"
 DEFAULT_COMMIT_MESSAGE = "[Audio] 更新音效打包产物"
@@ -35,14 +35,21 @@ class AudioPackageResult:
     pushed: bool
 
 
-def collect_banks(project_dir: Path) -> list[Path]:
-    """收集工程内的 FMOD 银行文件，目录缺失时返回空列表。"""
-    source_dir = project_dir / SOURCE_RELATIVE
+def collect_banks(source_dir: Path) -> list[Path]:
+    """收集 FMOD 银行文件，同名银行只保留按路径排序后的第一个。"""
     is_source_exists = source_dir.is_dir()
     if not is_source_exists:
         return []
 
-    return sorted(source_dir.glob("*" + BANK_SUFFIX))
+    collected: dict[str, Path] = {}
+    for bank in sorted(source_dir.rglob("*" + BANK_SUFFIX)):
+        is_file = bank.is_file()
+        if not is_file:
+            continue
+        if bank.name not in collected:
+            collected[bank.name] = bank
+
+    return [collected[name] for name in sorted(collected)]
 
 
 def write_bank_list(target_dir: Path, banks: list[Path]) -> Path:
@@ -54,7 +61,7 @@ def write_bank_list(target_dir: Path, banks: list[Path]) -> Path:
 
 
 def package_audio(
-    project_dir: Path,
+    source_dir: Path,
     *,
     repo: str = "",
     repo_dir: Path | None = None,
@@ -64,10 +71,10 @@ def package_audio(
     commit_message: str = "",
 ) -> AudioPackageResult:
     """把银行同步到资源仓库，并按需提交与推送。"""
-    root = project_dir.resolve()
-    banks = collect_banks(root)
+    active_source = source_dir.resolve()
+    banks = collect_banks(active_source)
     if not banks:
-        print("[package_audio] 工程内没有 bank 文件：{}".format(root / SOURCE_RELATIVE))
+        print("[package_audio] 没有找到 bank 文件：{}".format(active_source))
 
     target_repo_dir: Path | None = None
     if repo:
@@ -104,7 +111,7 @@ def package_audio(
 def main(argv: list[str] | None = None) -> int:
     """命令行入口。"""
     parser = argparse.ArgumentParser(description="音效打包：同步 FMOD 银行到资源仓库")
-    parser.add_argument("--project", default="client/project", help="Unity 工程目录")
+    parser.add_argument("--source", default=DEFAULT_SOURCE, help="FMOD 银行源目录")
     parser.add_argument("--repo", default="", help="资源仓库地址")
     parser.add_argument("--repo-dir", default="BuildRes", help="资源仓库工作目录")
     parser.add_argument("--branch", default="main", help="资源仓库分支")
@@ -112,10 +119,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--push", action="store_true", help="推送资源仓库")
     args = parser.parse_args(argv)
 
-    project_dir = Path(args.project)
+    source_dir = Path(args.source)
     repo_dir = Path(args.repo_dir) if args.repo_dir else None
     result = package_audio(
-        project_dir,
+        source_dir,
         repo=args.repo,
         repo_dir=repo_dir,
         branch=args.branch,
