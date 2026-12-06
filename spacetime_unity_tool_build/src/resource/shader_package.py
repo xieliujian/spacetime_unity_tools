@@ -219,18 +219,18 @@ def resolve_log_root(explicit: Path | None) -> Path:
     return (base / "log").resolve()
 
 
-def build_log_name() -> str:
+def build_log_name(suffix: str = LOG_FILE_SUFFIX) -> str:
     """生成日志文件名：Jenkins 用构建号，本地用时间戳。"""
     build_number = os.environ.get("BUILD_NUMBER", "").strip()
     if build_number.isdigit():
-        return f"{int(build_number):05d}{LOG_FILE_SUFFIX}"
-    return datetime.now().strftime("%Y%m%d_%H%M%S") + LOG_FILE_SUFFIX
+        return f"{int(build_number):05d}{suffix}"
+    return datetime.now().strftime("%Y%m%d_%H%M%S") + suffix
 
 
-def rotate_logs(log_root: Path, keep: int = LOG_KEEP_COUNT) -> None:
+def rotate_logs(log_root: Path, suffix: str = LOG_FILE_SUFFIX, keep: int = LOG_KEEP_COUNT) -> None:
     """只保留最近的若干份日志。"""
     logs = sorted(
-        log_root.glob("*" + LOG_FILE_SUFFIX),
+        log_root.glob("*" + suffix),
         key=lambda path: path.stat().st_mtime,
         reverse=True,
     )

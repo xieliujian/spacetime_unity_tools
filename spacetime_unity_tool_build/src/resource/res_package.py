@@ -38,11 +38,14 @@ def _should_clear_shader_cache(explicit: bool) -> bool:
     return should_clear
 
 
-def resolve_tasks(config_flag: bool, shader_flag: bool) -> tuple[bool, bool]:
-    """合并命令行开关与环境变量，返回要执行的配置与 Shader 任务。"""
+def resolve_tasks(
+    config_flag: bool, shader_flag: bool, ui_flag: bool
+) -> tuple[bool, bool, bool]:
+    """合并命令行开关与环境变量，返回要执行的配置、Shader 与 UI 任务。"""
     should_build_config = config_flag or _env_flag("BUILD_CONFIG")
     should_build_shader = shader_flag or _env_flag("BUILD_SHADER")
-    return should_build_config, should_build_shader
+    should_build_ui = ui_flag or _env_flag("BUILD_UI")
+    return should_build_config, should_build_shader, should_build_ui
 
 
 def _run(script: Path, arguments: list[str]) -> None:
@@ -57,6 +60,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="资源打包：按参数运行配置与 Shader")
     parser.add_argument("--config", action="store_true", help="打包配表")
     parser.add_argument("--shader", action="store_true", help="打包 Shader")
+    parser.add_argument("--ui", action="store_true", help="打包 UI")
+    parser.add_argument("--ui-project", default="client/art/ui", help="UI 的 Unity 工程目录")
     parser.add_argument("--input", default="design/table", help="配表目录")
     parser.add_argument("--project", default="client/project", help="Unity 工程目录")
     parser.add_argument("--platform", default="windows", choices=["windows", "android", "ios"])
@@ -68,10 +73,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--clear-cache", action="store_true", help="Shader 打包前清空 Unity 缓存")
     args = parser.parse_args(argv)
 
-    should_build_config, should_build_shader = resolve_tasks(args.config, args.shader)
-    if not should_build_config and not should_build_shader:
+    should_build_config, should_build_shader, should_build_ui = resolve_tasks(
+        args.config, args.shader, args.ui
+    )
+    if not should_build_config and not should_build_shader and not should_build_ui:
         print(
-            "[package_res] 未选择任务：BUILD_CONFIG 与 BUILD_SHADER 都是 false",
+            "[package_res] 未选择任务：BUILD_CONFIG、BUILD_SHADER 与 BUILD_UI 都是 false",
             file=sys.stderr,
         )
         return 1
@@ -98,6 +105,13 @@ def main(argv: list[str] | None = None) -> int:
             if _should_clear_shader_cache(args.clear_cache):
                 shader_args.append("--clear-cache")
             _run(TOOL_DIR / "package_shader.py", shader_args)
+
+        if should_build_ui:
+            print("[package_res] stage=ui")
+            _run(
+                TOOL_DIR / "package_ui.py",
+                ["--project", args.ui_project, "--platform", args.platform, *shared],
+            )
     except subprocess.CalledProcessError as error:
         print(f"[package_res] 子任务失败：{error}", file=sys.stderr)
         return 1

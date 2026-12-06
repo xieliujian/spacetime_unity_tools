@@ -37,6 +37,12 @@ PRESETS = {
         "parameter": ("BUILD_SHADER", "打包 Shader"),
         "artifacts": "BuildRes/depend/**, BuildRes/*.txt, log/**",
     },
+    "ui": {
+        "job": "spacetime_template_Res_UI",
+        "description": "UI 打包：勾选 BUILD_UI 后运行 Unity -BUILD_UI 并提交资源仓库。",
+        "parameter": ("BUILD_UI", "打包 UI"),
+        "artifacts": "BuildRes/ui/**, log/**",
+    },
 }
 
 DESCRIPTION_PUBLISHERS = """    <hudson.plugins.descriptionsetter.DescriptionSetterPublisher>
