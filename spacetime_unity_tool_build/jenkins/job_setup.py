@@ -24,6 +24,7 @@ TEMPLATE_REPO = "https://github.com/xieliujian/spacetime_game_template.git"
 DEFAULT_PYTHON = "C:/Users/xieliujian/AppData/Local/Programs/Python/Python310/python.exe"
 ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_res.py"
 WINDOWS_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_package_win.py"
+AUDIO_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_audio.py"
 
 PRESETS = {
     "config": {
@@ -50,6 +51,13 @@ PRESETS = {
         "parameter": ("BUILD_WINDOWS", "打 Windows 包"),
         "artifacts": "publish/client/default/bin/**, src/log/**",
         "kind": "windows",
+    },
+    "audio": {
+        "job": "spacetime_template_Res_Audio",
+        "description": "音效打包：勾选 BUILD_AUDIO 后把 FMOD 银行同步到资源仓库并提交。",
+        "parameter": ("BUILD_AUDIO", "打包音效"),
+        "artifacts": "BuildRes/audio/**, log/**",
+        "kind": "audio",
     },
 }
 
@@ -106,6 +114,12 @@ def build_command(python: str, kind: str = "resource") -> str:
             "client/spacetime_unity_tools client/spacetime_unity_packages"
         )
         lines.append('"%PYTHON_EXE%" ' + WINDOWS_ENTRY_SCRIPT)
+    elif kind == "audio":
+        lines.append(
+            "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
+            "client/spacetime_unity_tools client/spacetime_unity_packages"
+        )
+        lines.append('"%PYTHON_EXE%" ' + AUDIO_ENTRY_SCRIPT)
     else:
         lines.append(
             "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive "
