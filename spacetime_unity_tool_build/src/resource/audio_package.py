@@ -1,6 +1,6 @@
 """音效打包编排：收集 FMOD 银行并提交到资源仓库。
 
-银行来源是工程内的 StreamingAssets/fmod 目录，由 FMOD Studio 构建后放入；
+银行来源是 client/art/fmod 目录，由 FMOD Studio 构建后放入；
 本脚本负责同步到资源仓库的 audio 目录、写出 bank_list.txt 并按需提交。
 """
 
