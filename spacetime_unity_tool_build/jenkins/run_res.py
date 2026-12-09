@@ -1,4 +1,4 @@
-"""Jenkins 资源打包入口：更新子模块并调用 build 工具的 package_res。
+"""Jenkins 资源打包入口：更新子模块并按勾选任务调用 build 工具的 package_res。
 
 Jenkins 构建步骤：
 
@@ -6,6 +6,7 @@ Jenkins 构建步骤：
     python client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_res.py
 
 由 BUILD_CONFIG、BUILD_SHADER、BUILD_UI 参数决定执行哪些任务。
+UI 打包使用独立的 client/art/ui 工程，配置与 Shader 使用 client/project。
 RES_PLATFORM 决定使用 config/platforms.json 里的哪套平台配置。
 """
 
@@ -25,10 +26,13 @@ SUBMODULES = (
 )
 TOOL_ENTRY = MODULE_DIR.parent / "package_res.py"
 TASKS = (
-    ("BUILD_CONFIG", "配置打包"),
-    ("BUILD_SHADER", "Shader 打包"),
-    ("BUILD_UI", "UI 打包"),
+    ("BUILD_CONFIG", "config", "配置打包"),
+    ("BUILD_SHADER", "shader", "Shader 打包"),
+    ("BUILD_UI", "ui", "UI 打包"),
 )
+TABLE_INPUT = "design/table"
+GAME_PROJECT = "client/project"
+UI_PROJECT = "client/art/ui"
 
 
 def _find_template_root(start: Path) -> Path | None:
@@ -41,14 +45,15 @@ def _find_template_root(start: Path) -> Path | None:
     return None
 
 
-def _selected_tasks() -> list[str]:
-    """读取 BUILD_CONFIG、BUILD_SHADER，返回已勾选任务的中文名称。"""
-    names: list[str] = []
-    for key, label in TASKS:
+def _selected_tasks() -> list[tuple[str, str]]:
+    """读取 BUILD_CONFIG、BUILD_SHADER、BUILD_UI，返回已勾选任务的开关与中文名称。"""
+    selected: list[tuple[str, str]] = []
+    for key, flag, label in TASKS:
         value = os.environ.get(key, "").strip().lower()
-        if value in ("1", "true", "yes", "on"):
-            names.append(label)
-    return names
+        is_enabled = value in ("1", "true", "yes", "on")
+        if is_enabled:
+            selected.append((flag, label))
+    return selected
 
 
 def _report(text: str) -> None:
@@ -80,9 +85,13 @@ def main() -> int:
 
     resource_repo = platform_settings["resource_repo"]
     repo_subdir = platform_settings["resource_dir"]
-    tasks = _selected_tasks()
-    if not tasks:
+    selected = _selected_tasks()
+    if not selected:
         _report("失败：未勾选 BUILD_CONFIG、BUILD_SHADER 或 BUILD_UI")
+        return 1
+
+    task_labels = [label for _, label in selected]
+    task_flags = ["--" + flag for flag, _ in selected]
 
     try:
         _run(
@@ -107,10 +116,13 @@ def main() -> int:
         command = [
             sys.executable,
             str(TOOL_ENTRY),
+            *task_flags,
             "--input",
-            "design/table",
+            TABLE_INPUT,
             "--project",
-            "client/project",
+            GAME_PROJECT,
+            "--ui-project",
+            UI_PROJECT,
             "--platform",
             platform,
             "--repo",
@@ -123,12 +135,10 @@ def main() -> int:
         _run(command, root)
     except subprocess.CalledProcessError as error:
         print(f"[run_res] 失败：{error}", file=sys.stderr)
-        if tasks:
-            _report("失败：" + "、".join(tasks) + "，原因见控制台")
+        _report("失败：" + "、".join(task_labels) + "，原因见控制台")
         return 1
 
-    if tasks:
-        _report("成功：" + "、".join(tasks))
+    _report("成功：" + "、".join(task_labels))
     return 0
 
 
