@@ -31,6 +31,8 @@ LOG_KEEP_COUNT = 25
 TEXTURE_PACKER_RELATIVE = "tools/texturepacker/win/TexturePacker.exe"
 ATLAS_OUTPUT_DIR = "Assets/UI/Atlas"
 ATLAS_SOURCE_GLOB = "Assets/UI/*/Atlas"
+UI_ASSET_DIR = Path("Assets/UI")
+UI_ART_PROJECT = Path("client/art/ui")
 MAX_ATLAS_SIZE = 1024
 UI_COMMIT_PATHS = ("ui", "assetbundledb_ui.txt")
 NON_UI_OUTPUT_PATHS = (
@@ -293,6 +295,54 @@ def restore_build_artifacts(repo_dir: Path) -> None:
         print("[package_ui] 已还原非 UI 产物")
 
 
+def resolve_repo_root(project_dir: Path) -> Path | None:
+    """从工程目录向上查找模板仓库根目录：包含 client/art/ui/Assets/UI。"""
+    for candidate in (project_dir, *project_dir.parents):
+        has_ui_assets = (candidate / UI_ART_PROJECT / UI_ASSET_DIR).is_dir()
+        if has_ui_assets:
+            return candidate
+    return None
+
+
+def resolve_prefab_git_dir(project_dir: Path) -> Path:
+    """UI prefab 实际存放在 art/ui 工程，构建期改动的还原走那边的仓库。"""
+    repo_root = resolve_repo_root(project_dir)
+    if repo_root is None:
+        return project_dir
+
+    art_project = repo_root / UI_ART_PROJECT
+    is_art_project = (art_project / UI_ASSET_DIR).is_dir()
+    if not is_art_project:
+        return project_dir
+    return art_project
+
+
+def ensure_ui_link(project_dir: Path) -> None:
+    """模板工程的 Assets/UI 是指向 art/ui 的外链，全新检出后需要先补上。"""
+    link_path = project_dir / UI_ASSET_DIR
+    is_link_exists = link_path.exists()
+    if is_link_exists:
+        return
+
+    repo_root = resolve_repo_root(project_dir)
+    if repo_root is None:
+        print(f"[package_ui] 未找到 art/ui 工程，跳过 UI 外链：{link_path}")
+        return
+
+    target = (repo_root / UI_ART_PROJECT / UI_ASSET_DIR).resolve()
+    completed = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(link_path), str(target)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    is_created = link_path.exists()
+    if not is_created:
+        detail = (completed.stdout or "") + (completed.stderr or "")
+        raise RuntimeError(f"创建 UI 外链失败：{link_path} -> {target} {detail}")
+    print(f"[package_ui] 已创建 UI 外链：{link_path} -> {target}")
+
+
 def build_unity_command(
     unity_exe: Path,
     project_dir: Path,
@@ -361,7 +411,9 @@ def package_ui(
         target_output = output_dir.resolve()
 
     target_output.mkdir(parents=True, exist_ok=True)
-    clean_prefabs = list_clean_prefabs(project_root)
+    ensure_ui_link(project_root)
+    prefab_git_dir = resolve_prefab_git_dir(project_root)
+    clean_prefabs = list_clean_prefabs(prefab_git_dir)
     pack_atlases(project_root, resolve_texture_packer())
 
     command = build_unity_command(active_unity, project_root, target_output, platform, log_file)
@@ -373,7 +425,7 @@ def package_ui(
     except subprocess.TimeoutExpired as error:
         raise RuntimeError("Unity UI 打包超时") from error
     finally:
-        restore_prefabs(project_root, clean_prefabs)
+        restore_prefabs(prefab_git_dir, clean_prefabs)
 
     if completed.returncode != 0:
         print_log_tail(log_file)

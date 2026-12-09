@@ -61,7 +61,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--config", action="store_true", help="打包配表")
     parser.add_argument("--shader", action="store_true", help="打包 Shader")
     parser.add_argument("--ui", action="store_true", help="打包 UI")
-    parser.add_argument("--ui-project", default="client/art/ui", help="UI 的 Unity 工程目录")
+    parser.add_argument(
+        "--ui-project",
+        default="client/project",
+        help="UI 的 Unity 工程目录，使用游戏工程以解析 prefab 上的游戏脚本",
+    )
     parser.add_argument("--input", default="design/table", help="配表目录")
     parser.add_argument("--project", default="client/project", help="Unity 工程目录")
     parser.add_argument("--platform", default="windows", choices=["windows", "android", "ios"])
