@@ -1,10 +1,9 @@
 """Jenkins UI 打包入口。
 
 用法：
-    python package_ui.py --project client/project --repo https://.../spacetime_game_template_res_standalone.git --repo-dir ../BuildRes --commit --push
+    python package_ui.py --project client/art/ui --repo https://.../spacetime_game_template_res_standalone.git --repo-dir ../BuildRes --commit --push
 
-工程要用游戏工程：UI prefab 上挂着 Game.* 脚本，只有游戏工程能解析这些脚本引用。
-UI 资源目录 Assets/UI 通过外链指向 client/art/ui，缺失时打包脚本会自动补建目录联接。
+预制体上的面板组件由 UI 工程 Assets/EmptyScript 里的占位脚本绑定，运行时绑定项目工程的真实脚本。
 """
 
 from __future__ import annotations

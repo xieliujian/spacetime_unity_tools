@@ -6,7 +6,7 @@ Jenkins 构建步骤：
     python client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_res.py
 
 由 BUILD_CONFIG、BUILD_SHADER、BUILD_UI 参数决定执行哪些任务。
-三个任务都在 client/project 工程里执行，UI 资源通过 Assets/UI 外链指向 client/art/ui。
+UI 打包使用 client/art/ui 工程，预制体通过 Assets/EmptyScript 的占位脚本绑定面板组件。
 RES_PLATFORM 决定使用 config/platforms.json 里的哪套平台配置。
 """
 
@@ -32,7 +32,7 @@ TASKS = (
 )
 TABLE_INPUT = "design/table"
 GAME_PROJECT = "client/project"
-UI_PROJECT = "client/project"
+UI_PROJECT = "client/art/ui"
 
 
 def _find_template_root(start: Path) -> Path | None:
