@@ -64,6 +64,8 @@ include ':sdkbase', ':pay:alipay', ':pay:wechat', ':ad:applovin', ':ad:unityads'
 
 `sdk inject` 在 Unity 导出 Gradle 工程后执行，把 AAR 放进 `unityLibrary/libs`，追加 `implementation(name: ..., ext: 'aar')`，并合并 Manifest 和 `gradle.config`。
 
+默认渠道为 `SDKBase`，对应 `client/project/SDK/SDKBase/AndroidProj`。当前没有渠道时，该目录不存在会跳过注入，不阻塞基础包。
+
 `sdk build` 只接受白名单参数，不执行 catalog 中的任意脚本：
 
 ```text

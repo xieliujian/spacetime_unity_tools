@@ -17,7 +17,7 @@ def _catalog_text() -> str:
         gradle_path = ":sdkbase"
         kind = "base"
         aar_name = "sdkbase-release.aar"
-        unity_destination = "SDK/Common/AndroidProj"
+        unity_destination = "SDK/SDKBase/AndroidProj"
 
         [[modules]]
         module_id = "pay.alipay"

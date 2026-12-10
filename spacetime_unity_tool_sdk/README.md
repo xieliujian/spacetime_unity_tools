@@ -65,4 +65,4 @@ Jenkins 的 Android 入口在 `spacetime_unity_tool_build/jenkins/run_package_an
 spacetime-sdk inject --gradle-project out/android/project --androidproj client/project/SDK/PayAlipay/AndroidProj
 ```
 
-未配置 `SDK_CHANNEL` 和 `sdkChannel` 时，Jenkins 会跳过 SDK 注入，只打 Unity 基础包。
+默认渠道是 `SDKBase`，目录为 `client/project/SDK/SDKBase/AndroidProj`。`SDKBase` 未准备时，Jenkins 会跳过 SDK 注入，只打 Unity 基础包。

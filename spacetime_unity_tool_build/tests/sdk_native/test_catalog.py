@@ -17,7 +17,7 @@ def _catalog_text() -> str:
         gradle_path = ":sdkbase"
         kind = "base"
         aar_name = "sdkbase-release.aar"
-        unity_destination = "SDK/Common/AndroidProj"
+        unity_destination = "SDK/SDKBase/AndroidProj"
 
         [[modules]]
         module_id = "pay.alipay"
@@ -55,7 +55,7 @@ def test_load_catalog_rejects_duplicate_module_id() -> None:
         gradle_path = ":sdkbase2"
         kind = "base"
         aar_name = "sdkbase2-release.aar"
-        unity_destination = "SDK/Common2/AndroidProj"
+        unity_destination = "SDK/SDKBase2/AndroidProj"
         """
     )
     with pytest.raises(ValueError):
