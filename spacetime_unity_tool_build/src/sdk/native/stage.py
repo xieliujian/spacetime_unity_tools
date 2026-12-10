@@ -84,9 +84,17 @@ class UnitySdkStager:
         target_dir.mkdir(parents=True, exist_ok=True)
         target_aar = target_dir / module.aar_name
         target_manifest = target_dir / "AndroidManifest.xml"
-        fragments = self._read_fragments(request.artifact_root, module)
+        full_manifest_path = request.artifact_root / module.module_id / "AndroidManifest.xml"
+        has_full_manifest = full_manifest_path.is_file()
         existing_manifest = target_manifest.read_bytes() if target_manifest.is_file() else None
-        merged_manifest = UnityManifestMerger.merge(existing_manifest, fragments)
+        if has_full_manifest:
+            merged_manifest = full_manifest_path.read_bytes()
+            manifest_mode = "replace"
+        else:
+            fragments = self._read_fragments(request.artifact_root, module)
+            merged_manifest = UnityManifestMerger.merge(existing_manifest, fragments)
+            manifest_mode = "merge"
+        manifest_mode_path = target_dir / "manifest.mode"
         changed: list[Path] = []
         transaction.backup(target_aar)
         if not _files_equal(source_aar, target_aar):
@@ -96,6 +104,12 @@ class UnitySdkStager:
         if existing_manifest != merged_manifest:
             _write_atomic(target_manifest, merged_manifest)
             changed.append(target_manifest)
+        transaction.backup(manifest_mode_path)
+        mode_content = (manifest_mode + "\n").encode("utf-8")
+        existing_mode = manifest_mode_path.read_bytes() if manifest_mode_path.is_file() else None
+        if existing_mode != mode_content:
+            _write_atomic(manifest_mode_path, mode_content)
+            changed.append(manifest_mode_path)
         return changed, target_manifest
 
     @staticmethod

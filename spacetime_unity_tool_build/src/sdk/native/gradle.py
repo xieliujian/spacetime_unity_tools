@@ -180,10 +180,13 @@ class GradleModuleBuilder:
         request: GradleBuildRequest,
         module_output: Path,
     ) -> None:
-        """把模块目录中的 Manifest 片段复制到隔离输出目录。"""
+        """把模块目录中的 Manifest 完整文件和片段复制到隔离输出目录。"""
+        source_root = request.android_root / request.module.gradle_project_dir
+        unity_manifest = source_root / "UnityManifest.xml"
+        if unity_manifest.is_file():
+            shutil.copy2(unity_manifest, module_output / "AndroidManifest.xml")
         if not request.module.manifest_fragments:
             return
-        source_root = request.android_root / request.module.gradle_project_dir
         target_root = module_output / "manifest"
         target_root.mkdir(parents=True, exist_ok=True)
         for fragment in request.module.manifest_fragments:

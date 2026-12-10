@@ -46,7 +46,7 @@ def test_stage_copies_aar_and_merges_manifest(tmp_path: Path) -> None:
     manifest = (target_dir / "AndroidManifest.xml").read_text(encoding="utf-8")
     assert "android.permission.INTERNET" in manifest
     assert ".PayActivity" in manifest
-    assert len(result.changed_paths) == 2
+    assert len(result.changed_paths) == 3
 
 
 def test_stage_is_idempotent(tmp_path: Path) -> None:
@@ -71,3 +71,19 @@ def test_stage_rejects_manifest_conflict_without_overwriting(tmp_path: Path) -> 
     with pytest.raises(ManifestMergeError):
         UnitySdkStager().stage(StageRequest(unity_project, artifact_root, (_module(),)))
     assert manifest_path.read_text(encoding="utf-8") == existing
+
+def test_stage_uses_full_manifest_when_present(tmp_path: Path) -> None:
+    unity_project, artifact_root = _prepare(tmp_path)
+    full_manifest = (
+        '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+        '<application android:name="com.test.App">'
+        '<activity android:name="com.test.MainActivity"/>'
+        "</application></manifest>"
+    )
+    (artifact_root / "pay.alipay" / "AndroidManifest.xml").write_text(
+        full_manifest, encoding="utf-8"
+    )
+    UnitySdkStager().stage(StageRequest(unity_project, artifact_root, (_module(),)))
+    target = unity_project / "SDK" / "PayAlipay" / "AndroidProj"
+    assert (target / "AndroidManifest.xml").read_text(encoding="utf-8") == full_manifest
+    assert (target / "manifest.mode").read_text(encoding="utf-8").strip() == "replace"

@@ -228,6 +228,13 @@ def _merge_manifest(manifest_path: Path, sdk_manifest_path: Path) -> bytes | Non
     if not sdk_manifest_path.is_file():
         return None
     sdk_manifest = sdk_manifest_path.read_bytes()
+    mode_path = sdk_manifest_path.parent / "manifest.mode"
+    if mode_path.is_file():
+        mode = mode_path.read_text(encoding="utf-8").strip()
+        if mode == "replace":
+            return sdk_manifest
+        if mode != "merge":
+            raise ValueError(f"manifest.mode 不支持: {mode}")
     fragment = _manifest_fragment(sdk_manifest)
     existing = manifest_path.read_bytes() if manifest_path.is_file() else None
     merged = UnityManifestMerger.merge(existing, (fragment,))

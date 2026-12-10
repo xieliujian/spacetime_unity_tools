@@ -35,6 +35,8 @@ class _FakeRunner(GradleRunner):
             aar_path = cwd / "pay" / "alipay" / "build" / "outputs" / "aar" / "pay-alipay.aar"
             aar_path.parent.mkdir(parents=True, exist_ok=True)
             aar_path.write_bytes(b"fake-aar")
+            unity_manifest_path = cwd / "pay" / "alipay" / "UnityManifest.xml"
+            unity_manifest_path.write_text("<manifest/>", encoding="utf-8")
             fragment_path = cwd / "pay" / "alipay" / "UnityManifestPermission.txt"
             fragment_path.write_text("<uses-permission android:name=\"android.permission.INTERNET\"/>", encoding="utf-8")
         return self.exit_code
@@ -63,6 +65,7 @@ def test_build_uses_fixed_task_and_collects_artifacts(tmp_path: Path) -> None:
     assert runner.command[1] == ":pay:alipay:assembleRelease"
     assert result.aar_path.is_file()
     assert result.aar_sha256
+    assert (tmp_path / "artifacts" / "pay.alipay" / "AndroidManifest.xml").is_file()
     assert (tmp_path / "artifacts" / "pay.alipay" / "manifest" / "UnityManifestPermission.txt").is_file()
 
 
