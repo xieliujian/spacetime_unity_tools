@@ -16,6 +16,6 @@ android {
 }
 
 dependencies {
-    // 需要 UnityPlayer 类型时，把 Unity 的 classes.jar 放到 libs/unity/ 并取消下一行注释。
-    // compileOnly files("libs/unity/classes.jar")
+    // Unity Player 的编译期类型，不进入 AAR。
+    compileOnly files("libs/unity/classes.jar")
 }
