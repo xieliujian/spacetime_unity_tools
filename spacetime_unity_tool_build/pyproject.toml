@@ -15,6 +15,7 @@ dependencies = [
 
 [project.scripts]
 spacetime-build = "cli.main:main"
+spacetime-sdk = "sdk.native.cli:main"
 
 [project.optional-dependencies]
 dev = [
@@ -58,6 +59,9 @@ select = [
     "D106",
     "D107",
 ]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/sdk_native/**" = ["D100", "D103"]
 
 [tool.pyright]
 include = ["src", "tests"]

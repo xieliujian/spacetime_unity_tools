@@ -1,10 +1,10 @@
 # SDK 模块接入工具设计
 
-> 状态：设计提案，尚未实现。现有 `src/sdk` 已具备 descriptor、catalog、planner、apply 的纯 Python 切片，但还没有 Gradle 模块构建、AAR 收集和 Unity 工程落地的命令行工具。
+> 状态：基础工具已落地。`spacetime_unity_tool_sdk` 保存 `android/`、`ios/` 原生模块；Python 编排在 `spacetime_unity_tool_build/src/sdk/native/`，入口为 `spacetime-sdk`。真实渠道仍需 fixture、签名和真机验收。
 
 ## 1. 结论
 
-需要在 `spacetime_unity_tools` 增加 SDK 工具，但它应当是构建与工程落地的工具，不承担运行时屏幕适配。
+已在 `spacetime_unity_tools` 增加 SDK 工具，边界是构建与工程落地，不承担运行时屏幕适配。
 
 参考工程的 `F:\proj_se\develop\client\sdk\android` 是一个 Gradle 多模块工程：`sdkbase` 是公共 library，支付、广告、推送、崩溃等渠道模块各自是 `com.android.library`，通过 `implementation project(':sdkbase')` 复用公共代码；Gradle 产出 AAR 后，再由脚本复制到 Unity 工程的 `SDK/<渠道>/AndroidProj/`。
 
@@ -51,7 +51,7 @@ include ':sdkbase', ':pay:alipay', ':pay:wechat', ':ad:applovin', ':ad:unityads'
 
 ## 3. 工具命令
 
-建议在 `spacetime-build` 增加 `sdk` 命令组，底层复用现有 `src/sdk` 的模型、catalog、planner 和 `src/package/platforms/android` 的 Manifest/Gradle 能力。
+提供 `spacetime-sdk` 入口，底层复用 `src/sdk/native` 的模型、catalog、planner 和 `src/package/platforms/android` 的 Manifest/Gradle 能力。
 
 | 命令 | 作用 | 是否写工程 |
 | --- | --- | --- |

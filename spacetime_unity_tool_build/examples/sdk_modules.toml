@@ -1,0 +1,30 @@
+# SDK 模块 catalog 示例。
+# 真实渠道密钥只写 secret_refs 名称，值由 CI 或本地环境注入。
+
+[[modules]]
+module_id = "sdkbase"
+gradle_path = ":sdkbase"
+kind = "base"
+aar_name = "sdkbase-release.aar"
+unity_destination = "SDK/Common/AndroidProj"
+
+[[modules]]
+module_id = "pay.alipay"
+gradle_path = ":pay:alipay"
+kind = "payment"
+aar_name = "pay-alipay-release.aar"
+unity_destination = "SDK/PayAlipay/AndroidProj"
+depends_on = ["sdkbase"]
+manifest_fragments = ["UnityManifestActivity.txt", "UnityManifestPermission.txt"]
+secret_refs = ["alipay.app_id", "alipay.private_key"]
+
+[[modules]]
+module_id = "ad.applovin"
+gradle_path = ":ad:applovin"
+kind = "ads"
+aar_name = "ad-applovin-release.aar"
+unity_destination = "SDK/AdAppLovin/AndroidProj"
+depends_on = ["sdkbase"]
+manifest_fragments = ["UnityManifestPermission.txt"]
+secret_refs = ["applovin.sdk_key"]
+abis = ["arm64-v8a", "armeabi-v7a"]

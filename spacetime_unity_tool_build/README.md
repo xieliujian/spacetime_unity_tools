@@ -83,3 +83,11 @@ Jenkins 直接调用：
 
 - [协作与开发约束](AGENTS.md)
 - [项目 Agent 技能](.agents/)
+
+## 原生 SDK 模块
+
+`spacetime_unity_tool_sdk` 保存 Android/iOS 原生模块，Python 编排在 `src/sdk/native/`，入口为 `spacetime-sdk`。
+
+    python -m pytest tests/sdk_native -q
+    $env:PYTHONPATH='src'
+    python -m sdk.native.cli validate --catalog examples/sdk_modules.toml
