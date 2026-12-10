@@ -7,9 +7,7 @@
     <application
         android:name="com.spacetime.sdkbase.BaseGameApplication"
         android:allowBackup="false"
-        android:icon="@mipmap/app_icon"
         android:isGame="true"
-        android:label="@string/app_name"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
         android:usesCleartextTraffic="true"
         tools:replace="android:name">
