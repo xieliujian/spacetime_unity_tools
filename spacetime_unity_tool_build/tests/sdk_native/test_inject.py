@@ -75,7 +75,7 @@ def test_inject_requires_unity_library(tmp_path: Path) -> None:
         GradleInjectionRequest(project, androidproj)
 
 def test_inject_replaces_manifest_when_mode_is_replace(tmp_path: Path) -> None:
-    project, androidproj, _, manifest = _prepare(tmp_path)
+    project, androidproj, build_gradle, manifest = _prepare(tmp_path)
     full_manifest = (
         '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
         '<application android:name="com.test.App">'
@@ -86,3 +86,4 @@ def test_inject_replaces_manifest_when_mode_is_replace(tmp_path: Path) -> None:
     (androidproj / "manifest.mode").write_text("replace\n", encoding="utf-8")
     UnityGradleSdkInjector().inject(GradleInjectionRequest(project, androidproj))
     assert manifest.read_text(encoding="utf-8") == full_manifest
+    assert "buildConfig false" in build_gradle.read_text(encoding="utf-8")

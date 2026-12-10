@@ -72,6 +72,9 @@ class UnityGradleSdkInjector:
             new_build,
             aar_dependencies + gradle_config_dependencies,
         )
+        manifest_mode = _read_manifest_mode(request.androidproj_dir)
+        if manifest_mode == "replace":
+            new_build = _disable_library_build_config(new_build)
         sdk_manifest_path = request.androidproj_dir / "AndroidManifest.xml"
         new_manifest = _merge_manifest(manifest_path, sdk_manifest_path)
         changed = False
@@ -223,18 +226,40 @@ def _find_matching_brace(content: str, open_index: int) -> int:
     raise ValueError("build.gradle 的 dependencies 块没有闭合")
 
 
+def _read_manifest_mode(androidproj_dir: Path) -> str:
+    """读取 stage 写出的 manifest.mode，缺省按 merge 处理。"""
+    mode_path = androidproj_dir / "manifest.mode"
+    if not mode_path.is_file():
+        return "merge"
+    mode = mode_path.read_text(encoding="utf-8").strip()
+    if mode not in {"merge", "replace"}:
+        raise ValueError(f"manifest.mode 不支持: {mode}")
+    return mode
+
+
+def _disable_library_build_config(content: str) -> str:
+    """完整 Manifest 会改变 unityLibrary 包名，关闭其 BuildConfig 避免重复类。"""
+    if "buildConfig false" in content or "buildConfig = false" in content:
+        return content
+    block = (
+        "\n// 完整 Manifest 注入后关闭 unityLibrary BuildConfig，避免与 launcher 重复。\n"
+        "android {\n"
+        "    buildFeatures {\n"
+        "        buildConfig false\n"
+        "    }\n"
+        "}\n"
+    )
+    return content + block
+
+
 def _merge_manifest(manifest_path: Path, sdk_manifest_path: Path) -> bytes | None:
     """把 AndroidProj Manifest 的权限和 application 子节点合并到 Unity Manifest。"""
     if not sdk_manifest_path.is_file():
         return None
     sdk_manifest = sdk_manifest_path.read_bytes()
-    mode_path = sdk_manifest_path.parent / "manifest.mode"
-    if mode_path.is_file():
-        mode = mode_path.read_text(encoding="utf-8").strip()
-        if mode == "replace":
-            return sdk_manifest
-        if mode != "merge":
-            raise ValueError(f"manifest.mode 不支持: {mode}")
+    mode = _read_manifest_mode(sdk_manifest_path.parent)
+    if mode == "replace":
+        return sdk_manifest
     fragment = _manifest_fragment(sdk_manifest)
     existing = manifest_path.read_bytes() if manifest_path.is_file() else None
     merged = UnityManifestMerger.merge(existing, (fragment,))
