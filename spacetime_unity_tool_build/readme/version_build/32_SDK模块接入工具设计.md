@@ -59,7 +59,10 @@ include ':sdkbase', ':pay:alipay', ':pay:wechat', ':ad:applovin', ':ad:unityads'
 | `sdk plan` | 输出确定性的构建/落地计划 JSON，供 Jenkins 和本地复用 | 否 |
 | `sdk build` | 用固定参数调用 Gradle，构建指定模块并收集 AAR | 只写隔离工作区 |
 | `sdk stage` | 把 AAR、Manifest 片段和配置复制到 Unity 工程 | 是 |
+| `sdk inject` | 把渠道 AAR 注入 Unity 导出的 Gradle 工程 | 是 |
 | `sdk verify` | 校验 AAR 摘要、ABI、Activity、权限和最终 Manifest | 否 |
+
+`sdk inject` 在 Unity 导出 Gradle 工程后执行，把 AAR 放进 `unityLibrary/libs`，追加 `implementation(name: ..., ext: 'aar')`，并合并 Manifest 和 `gradle.config`。
 
 `sdk build` 只接受白名单参数，不执行 catalog 中的任意脚本：
 

@@ -9,6 +9,7 @@ from typing import Sequence
 
 from sdk.native.catalog import SdkCatalogLoader
 from sdk.native.gradle import GradleBuildError, GradleBuildRequest, GradleModuleBuilder
+from sdk.native.inject import GradleInjectionRequest, UnityGradleSdkInjector
 from sdk.native.model import SdkCatalog
 from sdk.native.planner import SdkModulePlan, SdkModulePlanner
 from sdk.native.stage import StageRequest, UnitySdkStager
@@ -29,6 +30,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _run_build(args)
         if command == "stage":
             return _run_stage(args)
+        if command == "inject":
+            return _run_inject(args)
         if command == "verify":
             return _run_verify(args)
         raise ValueError(f"未知命令: {command}")
@@ -61,6 +64,10 @@ def _build_parser() -> argparse.ArgumentParser:
     stage.add_argument("--artifacts", required=True, help="build 产出的隔离目录")
     stage.add_argument("--unity-project", required=True, help="Unity 工程根目录")
     _add_json_argument(stage)
+    inject = subparsers.add_parser("inject", help="把渠道 AAR 注入导出的 Gradle 工程")
+    inject.add_argument("--gradle-project", required=True, help="Unity 导出的 Gradle 工程根目录")
+    inject.add_argument("--androidproj", required=True, help="SDK/<渠道>/AndroidProj 目录")
+    _add_json_argument(inject)
     verify = subparsers.add_parser("verify", help="校验 AAR、ABI 和最终 Manifest")
     _add_catalog_argument(verify)
     _add_modules_argument(verify)
@@ -153,6 +160,25 @@ def _run_stage(args: argparse.Namespace) -> int:
     }
     lines = [f"staged {len(result.changed_paths)} file(s) plan={plan.plan_id}"]
     lines.extend(f"  {path}" for path in result.changed_paths)
+    _print_result(args, output, "\n".join(lines))
+    return 0
+
+
+def _run_inject(args: argparse.Namespace) -> int:
+    """把渠道 AAR 和 Manifest 注入 Unity 导出的 Gradle 工程。"""
+    request = GradleInjectionRequest(
+        _path(args, "gradle_project"),
+        _path(args, "androidproj"),
+    )
+    result = UnityGradleSdkInjector().inject(request)
+    output = {
+        "copied_aars": [str(path) for path in result.copied_aars],
+        "build_gradle": str(result.build_gradle_path),
+        "manifest": str(result.manifest_path),
+        "changed": result.changed,
+    }
+    lines = [f"injected {len(result.copied_aars)} aar(s) changed={result.changed}"]
+    lines.extend(f"  {path}" for path in result.copied_aars)
     _print_result(args, output, "\n".join(lines))
     return 0
 

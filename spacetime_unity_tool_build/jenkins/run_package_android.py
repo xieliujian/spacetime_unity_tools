@@ -5,12 +5,14 @@
 
 流程与参考工程一致：Unity 只负责导出 Gradle 工程，APK 由 gradlew assembleRelease 产出，
 最终拷贝到工作区 out/android/game.apk，由 Jenkins 归档，不提交到任何 Git 仓库。
+SDK 渠道由 SDK_CHANNEL 或 BuildConfig.json 的 sdkChannel 指定，导出后注入 AAR/Manifest。
 签名相关环境变量由 Jenkins 凭据注入，Unity 侧直接读取，四项都提供时才启用自定义签名：
     ANDROID_KEYSTORE_PATH、ANDROID_KEYSTORE_PASS、ANDROID_KEYALIAS_NAME、ANDROID_KEYALIAS_PASS
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -18,6 +20,9 @@ import sys
 from pathlib import Path
 
 MODULE_DIR = Path(__file__).resolve().parent
+BUILD_SRC = MODULE_DIR.parent / "src"
+if str(BUILD_SRC) not in sys.path:
+    sys.path.insert(0, str(BUILD_SRC))
 TEMPLATE_SUBMODULES = (
     "client/spacetime_unity_tools",
     "client/spacetime_unity_packages",
@@ -39,6 +44,7 @@ DEFAULT_ARCH = "ARM64"
 RESOURCE_REPO = "https://github.com/xieliujian/spacetime_game_template_res_android.git"
 RESOURCE_DIR_NAME = "Res_android"
 STREAMING_RELATIVE = "client/project/Assets/StreamingAssets"
+SDK_RELATIVE = "client/project/SDK"
 
 
 def _find_template_root(start: Path) -> Path | None:
@@ -163,6 +169,47 @@ def _sync_resources(root: Path, work_root: Path) -> None:
     print("[run_package_android] 资源已同步到 " + str(streaming_dir), flush=True)
 
 
+def _read_sdk_channel(config_path: Path) -> str:
+    """读取 SDK_CHANNEL 环境变量或 BuildConfig.json 的 sdkChannel。"""
+    env_channel = os.environ.get("SDK_CHANNEL", "").strip()
+    if env_channel:
+        return env_channel
+    if not config_path.is_file():
+        return ""
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise RuntimeError(f"读取 BuildConfig.json 失败: {error}") from error
+    if not isinstance(data, dict):
+        raise RuntimeError("BuildConfig.json 根节点必须是对象")
+    channel = data.get("sdkChannel", "")
+    if not isinstance(channel, str):
+        raise RuntimeError("BuildConfig.json 的 sdkChannel 必须是字符串")
+    return channel.strip()
+
+
+def _inject_sdk(root: Path, project_dir: Path, config_path: Path) -> None:
+    """在 Unity 导出 Gradle 工程后、Gradle 构建前注入渠道 SDK。"""
+    channel = _read_sdk_channel(config_path)
+    if not channel:
+        print("[run_package_android] 未配置 SDK_CHANNEL，跳过 SDK 注入", flush=True)
+        return
+    androidproj = root / SDK_RELATIVE / channel / "AndroidProj"
+    if not androidproj.is_dir():
+        raise RuntimeError(f"SDK 渠道目录不存在: {androidproj}")
+    from sdk.native.inject import GradleInjectionRequest, UnityGradleSdkInjector
+
+    result = UnityGradleSdkInjector().inject(
+        GradleInjectionRequest(project_dir, androidproj)
+    )
+    print(
+        "[run_package_android] SDK 注入 {0} 个 AAR，changed={1}".format(
+            len(result.copied_aars), result.changed
+        ),
+        flush=True,
+    )
+
+
 def main() -> int:
     """导出 Gradle 工程、执行 gradle 打包并收集 APK。"""
     root = _find_template_root(MODULE_DIR)
@@ -239,6 +286,8 @@ def main() -> int:
             unity_command.extend(["-BUILD_VERSION", build_version])
         _run(unity_command, root)
 
+        _inject_sdk(root, project_dir, config_path)
+
         gradle_command = _resolve_gradle_command(project_dir)
         is_gradle_missing = not gradle_command
         if is_gradle_missing:
@@ -254,7 +303,7 @@ def main() -> int:
             gradle_env["JAVA_HOME"] = java_home
         print("[run_package_android] gradle={0}，JAVA_HOME={1}".format(gradle_command, java_home), flush=True)
         _run([gradle_command, GRADLE_TASK], project_dir, gradle_env)
-    except subprocess.CalledProcessError as error:
+    except (subprocess.CalledProcessError, RuntimeError) as error:
         print(f"[run_package_android] 失败：{error}", file=sys.stderr)
         _print_log_tail(log_path)
         _report("失败：Android 打包，原因见控制台")

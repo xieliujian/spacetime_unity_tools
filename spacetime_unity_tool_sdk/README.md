@@ -46,3 +46,23 @@ spacetime-sdk verify --catalog examples/sdk_modules.toml --modules pay.alipay --
 - `UnityManifestApplication.txt`：`meta-data`、`uses-library` 等 application 子节点。
 
 同一节点按 `tag + android:name` 幂等合并，同名但内容不同会直接失败。
+## Jenkins 打包
+
+Jenkins 的 Android 入口在 `spacetime_unity_tool_build/jenkins/run_package_android.py`。
+
+流程：
+
+1. Unity 导出 Android Gradle 工程到 `out/android/project`。
+2. 读取 `SDK_CHANNEL` 环境变量或 `client/project/BuildConfig.json` 的 `sdkChannel`。
+3. 从 `client/project/SDK/<渠道>/AndroidProj` 读取 AAR 和 Manifest。
+4. 复制 AAR 到 `unityLibrary/libs`，在 `unityLibrary/build.gradle` 增加 AAR 依赖。
+5. 合并 Manifest 和 `gradle.config`。
+6. 执行 `gradle assembleRelease`。
+
+也可以单独执行注入：
+
+```powershell
+spacetime-sdk inject --gradle-project out/android/project --androidproj client/project/SDK/PayAlipay/AndroidProj
+```
+
+未配置 `SDK_CHANNEL` 和 `sdkChannel` 时，Jenkins 会跳过 SDK 注入，只打 Unity 基础包。
