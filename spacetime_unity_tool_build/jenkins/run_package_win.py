@@ -132,7 +132,7 @@ def _capture(command: list[str], cwd: Path) -> str:
 
 
 def _commit_publish_bin(publish_dir: Path, build_number: str, build_version: str) -> None:
-    """提交并推送 bin 构建产物，只保留最新一次提交。"""
+    """提交并推送 bin 构建产物，按构建顺序追加普通提交。"""
     status = subprocess.run(
         ["git", "-C", str(publish_dir), "status", "--porcelain"],
         capture_output=True,
@@ -145,22 +145,14 @@ def _commit_publish_bin(publish_dir: Path, build_number: str, build_version: str
         return
 
     _run(["git", "-C", str(publish_dir), "add", "-A"], publish_dir)
-    tree = _capture(["git", "-C", str(publish_dir), "write-tree"], publish_dir)
     version_text = build_version if build_version else "local"
     message = f"[Windows] 打包 {build_number} {version_text}"
-    commit = _capture(
-        ["git", "-C", str(publish_dir), "commit-tree", tree, "-m", message],
-        publish_dir,
-    )
+    _run(["git", "-C", str(publish_dir), "commit", "-m", message], publish_dir)
     _run(
-        ["git", "-C", str(publish_dir), "update-ref", "refs/heads/" + PUBLISH_BRANCH, commit],
+        ["git", "-C", str(publish_dir), "push", "origin", PUBLISH_BRANCH],
         publish_dir,
     )
-    _run(
-        ["git", "-C", str(publish_dir), "push", "--force", "origin", PUBLISH_BRANCH],
-        publish_dir,
-    )
-    print("[run_package_win] 已推送单提交历史", flush=True)
+    print("[run_package_win] 已提交并推送构建产物", flush=True)
 
 
 def main() -> int:
