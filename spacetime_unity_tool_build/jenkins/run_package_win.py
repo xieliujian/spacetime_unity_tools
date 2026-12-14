@@ -16,6 +16,11 @@ import sys
 from pathlib import Path
 
 MODULE_DIR = Path(__file__).resolve().parent
+BUILD_SRC = MODULE_DIR.parent / "src"
+if str(BUILD_SRC) not in sys.path:
+    sys.path.insert(0, str(BUILD_SRC))
+from package.csc_rsp import debug_define_response_file  # noqa: E402
+
 TEMPLATE_SUBMODULES = (
     "client/spacetime_unity_tools",
     "client/spacetime_unity_packages",
@@ -224,7 +229,9 @@ def main() -> int:
         ]
         if is_build_number_numeric:
             unity_command.extend(["-BUILD_VERSION", build_version])
-        _run(unity_command, root)
+        project_root = root / "client" / "project"
+        with debug_define_response_file(project_root, is_debug_enabled):
+            _run(unity_command, root)
         _commit_publish_bin(publish_dir, build_number or "local", build_version)
     except subprocess.CalledProcessError as error:
         print(f"[run_package_win] 失败：{error}", file=sys.stderr)
