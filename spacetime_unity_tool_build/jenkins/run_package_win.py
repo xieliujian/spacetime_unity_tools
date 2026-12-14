@@ -169,6 +169,12 @@ def main() -> int:
         _report("失败：未勾选 BUILD_WINDOWS")
         return 1
 
+    debug_flag_value = os.environ.get("BUILD_DEBUG", "true").strip().lower()
+    is_debug_enabled = debug_flag_value in TRUE_VALUES
+    debug_value = "true"
+    if not is_debug_enabled:
+        debug_value = "false"
+
     unity_exe = Path(os.environ.get("UNITY_EXE", DEFAULT_UNITY_EXE))
     publish_dir = Path(os.environ.get("PUBLISH_DIR", str(root.parent / PUBLISH_DIR_NAME))).resolve()
     output_path = publish_dir / OUTPUT_RELATIVE
@@ -213,6 +219,8 @@ def main() -> int:
             str(output_path),
             "-BUILD_CONFIG",
             str(config_path),
+            "-BUILD_DEBUG",
+            debug_value,
         ]
         if is_build_number_numeric:
             unity_command.extend(["-BUILD_VERSION", build_version])

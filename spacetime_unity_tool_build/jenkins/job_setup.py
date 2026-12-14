@@ -50,6 +50,7 @@ PRESETS = {
         "job": "spacetime_template_Windows_Pkg",
         "description": "Windows 独立包：更新模板子模块并构建玩家到独立发布仓库的 bin。",
         "parameter": ("BUILD_WINDOWS", "打 Windows 包"),
+        "has_debug_parameter": True,
         "artifacts": "publish/client/default/bin/**, src/log/**",
         "kind": "windows",
     },
@@ -93,6 +94,7 @@ PRESETS = {
         "job": "spacetime_template_Android_Pkg",
         "description": "Android 包：构建 APK 到工作区 out/android，只在 Jenkins 归档。",
         "parameter": ("BUILD_ANDROID", "打 Android 包"),
+        "has_debug_parameter": True,
         "artifacts": "out/android/*.apk, log/**",
         "kind": "android",
         "platform": "android",
@@ -196,9 +198,32 @@ def build_command(python: str, kind: str = "resource", platform: str = "windows"
     return (chr(13) + chr(10)).join(lines) + chr(13) + chr(10)
 
 
+def build_boolean_parameter_xml(name: str, description: str, default_value: bool = True) -> str:
+    """生成一个默认勾选的 Jenkins 布尔参数。"""
+    default_text = "true" if default_value else "false"
+    parameter_xml = f"""        <hudson.model.BooleanParameterDefinition>
+          <name>{escape(name)}</name>
+          <description>{escape(description)}</description>
+          <defaultValue>{default_text}</defaultValue>
+        </hudson.model.BooleanParameterDefinition>"""
+    return parameter_xml
+
+
+def build_parameter_definitions(preset: dict[str, object]) -> str:
+    """生成任务参数定义，平台包任务额外提供默认开启的 Debug 开关。"""
+    parameter_name, parameter_description = preset["parameter"]
+    parameter_xmls = [build_boolean_parameter_xml(parameter_name, parameter_description)]
+    has_debug_parameter = preset.get("has_debug_parameter", False)
+    if has_debug_parameter:
+        parameter_xmls.append(build_boolean_parameter_xml("BUILD_DEBUG", "启用 Debug 构建"))
+
+    parameter_definitions = "\n".join(parameter_xmls)
+    return parameter_definitions
+
+
 def build_job_xml(preset: dict[str, object], python: str) -> str:
     """生成单个 Freestyle 任务的 config.xml。"""
-    parameter_name, parameter_description = preset["parameter"]
+    parameter_definitions = build_parameter_definitions(preset)
     build_kind = preset.get("kind", "resource")
     build_platform = preset.get("platform", "windows")
     return f"""<?xml version='1.1' encoding='UTF-8'?>
@@ -208,11 +233,7 @@ def build_job_xml(preset: dict[str, object], python: str) -> str:
   <properties>
     <hudson.model.ParametersDefinitionProperty>
       <parameterDefinitions>
-        <hudson.model.BooleanParameterDefinition>
-          <name>{escape(parameter_name)}</name>
-          <description>{escape(parameter_description)}</description>
-          <defaultValue>false</defaultValue>
-        </hudson.model.BooleanParameterDefinition>
+{parameter_definitions}
       </parameterDefinitions>
     </hudson.model.ParametersDefinitionProperty>
   </properties>

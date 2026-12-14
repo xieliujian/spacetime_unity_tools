@@ -61,7 +61,7 @@ Android 打包的 gradle 按顺序解析：导出工程里的 `gradlew.bat`、�
 ## 任务内容
 
 - 源码管理：模板仓库 main，检出到 src，检出阶段不递归子模块
-- 参数：Config 任务挂 BUILD_CONFIG，Shader 任务挂 BUILD_SHADER，默认都不勾选
+- 参数：各任务的主打包开关默认勾选；Windows 包和 Android 包额外提供默认勾选的 BUILD_DEBUG
 - 构建命令：chcp 65001、设置 PYTHON_EXE、更新两个子模块、执行本目录的 run_res.py
 - 归档：Config 为 BuildRes/config/**，Shader 为 BuildRes/depend/**、BuildRes/*.txt 与 log/**
 - 构建描述：提取控制台的 [结果] 行；拉取超时用兜底文案

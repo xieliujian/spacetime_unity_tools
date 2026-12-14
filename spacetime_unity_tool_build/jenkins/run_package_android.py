@@ -228,6 +228,12 @@ def main() -> int:
         _report("失败：未勾选 BUILD_ANDROID")
         return 1
 
+    debug_flag_value = os.environ.get("BUILD_DEBUG", "true").strip().lower()
+    is_debug_enabled = debug_flag_value in TRUE_VALUES
+    debug_value = "true"
+    if not is_debug_enabled:
+        debug_value = "false"
+
     unity_exe = Path(os.environ.get("UNITY_EXE", DEFAULT_UNITY_EXE))
     # 产物放在工作区根目录，与 src 同级，方便 Jenkins 归档
     work_root = root.parent
@@ -285,6 +291,8 @@ def main() -> int:
             str(config_path),
             "-BUILD_ARCH",
             target_arch,
+            "-BUILD_DEBUG",
+            debug_value,
         ]
         if is_build_number_numeric:
             unity_command.extend(["-BUILD_VERSION", build_version])
