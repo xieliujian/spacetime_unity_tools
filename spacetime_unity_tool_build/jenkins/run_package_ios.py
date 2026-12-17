@@ -135,6 +135,13 @@ def _ensure_xcode_ready(xcodebuild_exe: Path) -> None:
         )
 
 
+def _build_ipa_name(timestamp: str, build_mode: str, signing_mode: str) -> tuple[str, str]:
+    """生成区分 Debug/Release 与签名模式的 IPA 文件名和下载站变体标签。"""
+    if signing_mode == "signed":
+        return f"game_{timestamp}_{build_mode}.ipa", build_mode
+    return f"game_{timestamp}_{build_mode}_unsigned.ipa", f"{build_mode}_unsigned"
+
+
 def _sync_resources(root: Path, work_root: Path) -> None:
     """把 iOS 资源仓库同步到工程 StreamingAssets，Unity 会把它打进 Xcode 工程。"""
     platform_settings = load_platform("ios") or {}
@@ -408,6 +415,7 @@ def main() -> int:
 
     is_debug_enabled = _is_enabled("BUILD_DEBUG", "true")
     debug_value = "true" if is_debug_enabled else "false"
+    build_mode = "debug" if is_debug_enabled else "release"
     signing_mode = os.environ.get("IOS_SIGNING_MODE", DEFAULT_SIGNING_MODE).strip().lower()
     is_signing_mode_valid = signing_mode in ("unsigned", "signed")
     if not is_signing_mode_valid:
@@ -492,12 +500,13 @@ def main() -> int:
                 xcode_log_path,
                 config_path,
             )
-            ipa_path = ipa_dir / f"game_{timestamp}.ipa"
+            ipa_name, variant = _build_ipa_name(timestamp, build_mode, signing_mode)
+            ipa_path = ipa_dir / ipa_name
             if exported_ipa != ipa_path:
                 exported_ipa.replace(ipa_path)
-            variant = ""
         else:
-            ipa_path = ipa_dir / f"game_{timestamp}_unsigned.ipa"
+            ipa_name, variant = _build_ipa_name(timestamp, build_mode, signing_mode)
+            ipa_path = ipa_dir / ipa_name
             _build_unsigned_ipa(
                 xcodeproj,
                 project_dir,
@@ -508,7 +517,6 @@ def main() -> int:
                 ditto_exe,
                 xcode_log_path,
             )
-            variant = "unsigned"
 
         _publish_artifact(root, ipa_path, timestamp, build_number, variant)
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:

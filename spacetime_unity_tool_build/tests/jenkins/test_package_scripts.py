@@ -91,3 +91,20 @@ def test_ios_xcode_preflight_reports_license_command_on_failure() -> None:
         error = caught
     assert error is not None
     assert "sudo xcodebuild -license accept" in str(error)
+
+
+def test_ios_ipa_names_distinguish_debug_release_and_signing_mode() -> None:
+    """验证 iOS 包名明确区分 Debug/Release 以及是否未签名。"""
+    timestamp = "2026_12_18_000130"
+    assert IOS_SCRIPT._build_ipa_name(timestamp, "debug", "unsigned") == (
+        "game_2026_12_18_000130_debug_unsigned.ipa",
+        "debug_unsigned",
+    )
+    assert IOS_SCRIPT._build_ipa_name(timestamp, "release", "unsigned") == (
+        "game_2026_12_18_000130_release_unsigned.ipa",
+        "release_unsigned",
+    )
+    assert IOS_SCRIPT._build_ipa_name(timestamp, "release", "signed") == (
+        "game_2026_12_18_000130_release.ipa",
+        "release",
+    )
