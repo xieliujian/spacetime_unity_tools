@@ -16,7 +16,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from platform_config import load_platform, remote_url_for_host, resolve_platform_name
+from platform_config import (
+    github_git_config_args,
+    load_platform,
+    remote_url_for_host,
+    resolve_platform_name,
+)
 
 MODULE_DIR = Path(__file__).resolve().parent
 SUBMODULES = (
@@ -81,7 +86,7 @@ def main() -> int:
         return 1
 
     try:
-        git_command = ["git"]
+        git_command = ["git", *github_git_config_args()]
         if os.name == "nt":
             git_command.extend(["-c", "url.https://github.com/.insteadOf=git@github.com:"])
         git_command.extend(["submodule", "update", "--init", "--recursive", *SUBMODULES])

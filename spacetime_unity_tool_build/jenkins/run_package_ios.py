@@ -405,7 +405,7 @@ def main() -> int:
     ).strip()
 
     try:
-        git_command = ["git"]
+        git_command = ["git", *github_git_config_args()]
         if os.name == "nt":
             git_command.extend(["-c", "url.https://github.com/.insteadOf=git@github.com:"])
         git_command.extend(

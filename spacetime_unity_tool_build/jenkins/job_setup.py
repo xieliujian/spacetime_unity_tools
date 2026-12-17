@@ -232,7 +232,7 @@ SUBMODULE_COMMAND = (
     "client/spacetime_unity_tools client/spacetime_unity_packages"
 )
 POSIX_SUBMODULE_COMMAND = (
-    "git -C src submodule update --init --force --recursive "
+    "git -C src -c url.git@github.com:.insteadOf=https://github.com/ submodule update --init --force --recursive "
     "client/spacetime_unity_tools client/spacetime_unity_packages"
 )
 

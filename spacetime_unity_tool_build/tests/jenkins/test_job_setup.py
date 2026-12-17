@@ -59,6 +59,7 @@ def test_posix_command_exports_platform_and_runs_ios_entry() -> None:
     assert "export RES_PLATFORM=ios" in command
     assert shlex.quote(python_path) + " " + JOB_SETUP.IOS_ENTRY_SCRIPT in command
     assert JOB_SETUP.POSIX_SUBMODULE_COMMAND in command
+    assert "url.git@github.com:.insteadOf=https://github.com/" in command
     assert ".insteadOf=git@github.com:" not in command
 
 
