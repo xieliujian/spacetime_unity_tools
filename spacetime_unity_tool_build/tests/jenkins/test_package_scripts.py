@@ -79,3 +79,15 @@ def test_download_publisher_points_to_shared_ruby_tool() -> None:
     """验证 Android 与 iOS 打包脚本发布到同一个下载站工具。"""
     assert ANDROID_SCRIPT.DOWNLOAD_PUBLISHER.is_file()
     assert IOS_SCRIPT.DOWNLOAD_PUBLISHER == ANDROID_SCRIPT.DOWNLOAD_PUBLISHER
+
+
+def test_ios_xcode_preflight_reports_license_command_on_failure() -> None:
+    """验证 Xcode 预检失败时给出许可接受命令，成功时直接通过。"""
+    IOS_SCRIPT._ensure_xcode_ready(Path("/usr/bin/true"))
+    error = None
+    try:
+        IOS_SCRIPT._ensure_xcode_ready(Path("/usr/bin/false"))
+    except RuntimeError as caught:
+        error = caught
+    assert error is not None
+    assert "sudo xcodebuild -license accept" in str(error)

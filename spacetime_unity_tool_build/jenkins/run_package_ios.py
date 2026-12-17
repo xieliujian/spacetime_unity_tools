@@ -113,6 +113,28 @@ def _is_enabled(env_name: str, default_value: str) -> bool:
     return value in TRUE_VALUES
 
 
+def _ensure_xcode_ready(xcodebuild_exe: Path) -> None:
+    """预检 Xcode 命令行是否可用，许可未同意时在耗时导出前给出明确处理命令。"""
+    if _is_enabled("IOS_SKIP_XCODE_PREFLIGHT", "false"):
+        return
+    try:
+        completed = subprocess.run(
+            [str(xcodebuild_exe), "-showsdks"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as error:
+        raise RuntimeError(f"无法执行 xcodebuild：{error}") from error
+    if completed.returncode != 0:
+        output = (completed.stderr or completed.stdout or "").strip().splitlines()
+        detail = output[-1] if output else "未知错误"
+        raise RuntimeError(
+            "Xcode 命令行不可用；许可未同意时请先执行 sudo xcodebuild -license accept。"
+            + detail
+        )
+
+
 def _sync_resources(root: Path, work_root: Path) -> None:
     """把 iOS 资源仓库同步到工程 StreamingAssets，Unity 会把它打进 Xcode 工程。"""
     platform_settings = load_platform("ios") or {}
@@ -369,6 +391,14 @@ def main() -> int:
         _report("失败：未勾选 BUILD_IOS")
         return 1
 
+    xcodebuild_exe = Path(os.environ.get("XCODEBUILD_EXE", DEFAULT_XCODEBUILD_EXE))
+    try:
+        _ensure_xcode_ready(xcodebuild_exe)
+    except RuntimeError as error:
+        print(f"[run_package_ios] {error}", file=sys.stderr)
+        _report("失败：Xcode 命令行不可用，请检查许可和 SDK")
+        return 1
+
     root = _find_template_root(MODULE_DIR)
     if root is None:
         print(f"[run_package_ios] 找不到模板仓库根目录，当前脚本位于 {MODULE_DIR}", file=sys.stderr)
@@ -385,7 +415,6 @@ def main() -> int:
         return 1
 
     unity_exe = Path(os.environ.get("UNITY_EXE", DEFAULT_MAC_UNITY_EXE))
-    xcodebuild_exe = Path(os.environ.get("XCODEBUILD_EXE", DEFAULT_XCODEBUILD_EXE))
     ditto_exe = Path(os.environ.get("DITTO_EXE", DEFAULT_DITTO_EXE))
     timestamp = datetime.now().strftime("%Y_%m_%d_%H%M%S")
     work_root = root.parent
