@@ -6,7 +6,12 @@ import sys
 
 import pytest
 
-from resource.ui_package import build_unity_command, patch_tpsheet, resolve_texture_packer
+from resource.ui_package import (
+    build_unity_command,
+    pack_atlases,
+    patch_tpsheet,
+    resolve_texture_packer,
+)
 
 
 def test_build_unity_command_contains_ui_arguments(tmp_path: Path) -> None:
@@ -39,6 +44,33 @@ def test_resolve_texture_packer_selects_macos_arm_binary(monkeypatch: pytest.Mon
     assert result is not None
     assert result.is_file()
     assert result.parent.name == "macosarm"
+
+
+def test_pack_atlases_uses_max_size_compatible_with_macos_binary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """验证图集命令使用兼容版的 --max-size，且不再传 --max-width/--max-height。"""
+    project = tmp_path / "art_ui"
+    source = project / "Assets" / "UI" / "BagPanel" / "Atlas"
+    source.mkdir(parents=True)
+    (source / "bg.png").write_bytes(b"png")
+    fake_packer = tmp_path / "TexturePacker"
+    fake_packer.write_text("", encoding="utf-8")
+    captured: list[str] = []
+
+    def fake_run(command: list[str], check: bool) -> None:
+        captured.extend(command)
+        sheet = Path(command[command.index("--sheet") + 1])
+        data = Path(command[command.index("--data") + 1])
+        sheet.write_bytes(b"")
+        data.write_text("bg;1;4;12;12;0.5;0.5\n", encoding="utf-8")
+
+    monkeypatch.setattr("resource.ui_package.subprocess.run", fake_run)
+    assert pack_atlases(project, fake_packer) == 1
+    assert "--max-size" in captured
+    assert captured[captured.index("--max-size") + 1] == "1024"
+    assert "--max-width" not in captured
+    assert "--max-height" not in captured
 
 
 def test_patch_tpsheet_writes_pivot_and_border(tmp_path: Path) -> None:
