@@ -1,8 +1,12 @@
 """UI 打包命令构造的回归测试。"""
 
 from pathlib import Path
+import platform
+import sys
 
-from resource.ui_package import build_unity_command, patch_tpsheet
+import pytest
+
+from resource.ui_package import build_unity_command, patch_tpsheet, resolve_texture_packer
 
 
 def test_build_unity_command_contains_ui_arguments(tmp_path: Path) -> None:
@@ -24,6 +28,17 @@ def test_build_unity_command_contains_ui_arguments(tmp_path: Path) -> None:
     assert str(log_file) in command
     assert "BUILD_TARGET_NAME=standalone" in command
     assert "RES_OUT_PUT_DIR_PATH=" + str(output) in command
+
+
+def test_resolve_texture_packer_selects_macos_arm_binary(monkeypatch: pytest.MonkeyPatch) -> None:
+    """验证 macOS arm64 节点使用工具仓库里对应的 TexturePacker 可执行文件。"""
+    monkeypatch.delenv("TEXTURE_PACKER_EXE", raising=False)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(platform, "machine", lambda: "arm64")
+    result = resolve_texture_packer()
+    assert result is not None
+    assert result.is_file()
+    assert result.parent.name == "macosarm"
 
 
 def test_patch_tpsheet_writes_pivot_and_border(tmp_path: Path) -> None:

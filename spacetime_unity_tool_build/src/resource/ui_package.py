@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -29,6 +30,7 @@ UI_LOG_SUFFIX = "_other_ui.log"
 DEFAULT_COMMIT_MESSAGE = "[UI] 更新 UI 打包产物"
 LOG_KEEP_COUNT = 25
 TEXTURE_PACKER_RELATIVE = "tools/texturepacker/win/TexturePacker.exe"
+TEXTURE_PACKER_ROOT_RELATIVE = "tools/texturepacker"
 ATLAS_OUTPUT_DIR = "Assets/UI/Atlas"
 ATLAS_SOURCE_GLOB = "Assets/UI/*/Atlas"
 MAX_ATLAS_SIZE = 1024
@@ -194,10 +196,17 @@ def resolve_texture_packer() -> Path | None:
         if candidate.is_file():
             return candidate
 
-    builtin = Path(__file__).resolve().parents[2] / TEXTURE_PACKER_RELATIVE
-    is_builtin_exists = builtin.is_file()
-    if is_builtin_exists:
-        return builtin
+    builtin_root = Path(__file__).resolve().parents[2] / TEXTURE_PACKER_ROOT_RELATIVE
+    candidate_paths: list[Path] = []
+    if sys.platform == "darwin":
+        machine = platform.machine().lower()
+        primary_folder = "macosarm" if machine in ("arm64", "aarch64") else "macos"
+        candidate_paths.append(builtin_root / primary_folder / "TexturePacker")
+    else:
+        candidate_paths.append(Path(__file__).resolve().parents[2] / TEXTURE_PACKER_RELATIVE)
+    for candidate in candidate_paths:
+        if candidate.is_file():
+            return candidate
     return None
 
 

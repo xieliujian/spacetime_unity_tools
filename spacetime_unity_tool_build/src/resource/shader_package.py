@@ -18,7 +18,18 @@ from pathlib import Path
 from resource.git_repo import commit_paths, ensure_repo, push
 
 EXECUTE_METHOD = "ST.Core.Builder.Build"
-DEFAULT_UNITY_EXE = "D:/Program Files/Unity 2022.3.35f1/Editor/Unity.exe"
+DEFAULT_UNITY_EXE_WINDOWS = "D:/Program Files/Unity 2022.3.35f1/Editor/Unity.exe"
+DEFAULT_UNITY_EXE_MACOS = "/Applications/Unity/Hub/Editor/2022.3.35f1/Unity.app/Contents/MacOS/Unity"
+
+
+def default_unity_exe() -> str:
+    """按当前宿主系统返回 Unity 编辑器默认路径，支持 Windows 与 macOS 构建节点。"""
+    if sys.platform == "darwin":
+        return DEFAULT_UNITY_EXE_MACOS
+    return DEFAULT_UNITY_EXE_WINDOWS
+
+
+DEFAULT_UNITY_EXE = default_unity_exe()
 PLATFORM_NAMES = {"windows": "standalone", "android": "android", "ios": "ios"}
 DEFAULT_COMMIT_MESSAGE = "[Shader] 更新 Shader 打包产物"
 LOG_FILE_SUFFIX = "_other_shader.log"

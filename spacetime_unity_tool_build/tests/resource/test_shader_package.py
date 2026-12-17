@@ -1,5 +1,6 @@
 """Shader 打包命令与尺寸解析的回归测试。"""
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from resource.shader_package import (
     build_unity_command,
     clear_shader_cache,
+    default_unity_exe,
     parse_bundle_sizes,
     resolve_platform,
 )
@@ -20,6 +22,14 @@ def test_resolve_platform_maps_windows_to_standalone() -> None:
 
     with pytest.raises(ValueError):
         resolve_platform("ps5")
+
+
+def test_default_unity_exe_uses_macos_editor_on_darwin(monkeypatch: pytest.MonkeyPatch) -> None:
+    """验证 macOS 节点自动选择 Unity.app 批处理入口，Windows 保持原默认路径。"""
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert default_unity_exe().endswith("Unity.app/Contents/MacOS/Unity")
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert default_unity_exe().endswith("Unity.exe")
 
 
 def test_build_unity_command_contains_shader_arguments(tmp_path: Path) -> None:
