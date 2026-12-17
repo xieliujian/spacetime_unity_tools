@@ -1,0 +1,502 @@
+"""Jenkins iOS 独立包入口：导出 Unity Xcode 工程并在 macOS 上生成 IPA。
+
+用法：
+    python run_package_ios.py
+
+流程：同步 iOS 资源仓库到 StreamingAssets，调用 Unity 导出 Xcode 工程，默认使用
+xcodebuild 生成未签名 IPA；设置 IOS_SIGNING_MODE=signed 后可通过 Jenkins 凭据环境变量执行
+archive 与 exportArchive。最终 IPA 带时间戳发布到本机下载站，并由 Jenkins 归档。
+
+常用环境变量：
+    UNITY_EXE、XCODEBUILD_EXE、IOS_SIGNING_MODE、IOS_TEAM_ID、IOS_EXPORT_METHOD、
+    IOS_PROVISIONING_PROFILE_SPECIFIER、DOWNLOAD_ROOT、DOWNLOAD_MAX_VERSIONS。
+"""
+
+from __future__ import annotations
+
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+MODULE_DIR = Path(__file__).resolve().parent
+BUILD_SRC = MODULE_DIR.parent / "src"
+if str(BUILD_SRC) not in sys.path:
+    sys.path.insert(0, str(BUILD_SRC))
+from package.csc_rsp import debug_define_response_file  # noqa: E402
+from platform_config import github_git_config_args, load_platform, remote_url_for_host  # noqa: E402
+
+TEMPLATE_SUBMODULES = (
+    "client/spacetime_unity_tools",
+    "client/spacetime_unity_packages",
+)
+UNITY_EXECUTE_METHOD = "ST.Core.PlayerBuilder.BuildIOS"
+DEFAULT_MAC_UNITY_EXE = "/Applications/Unity/Hub/Editor/2022.3.35f1/Unity.app/Contents/MacOS/Unity"
+DEFAULT_XCODEBUILD_EXE = "/usr/bin/xcodebuild"
+DEFAULT_DITTO_EXE = "/usr/bin/ditto"
+PROJECT_RELATIVE = "client/project"
+CONFIG_RELATIVE = "client/project/BuildConfig.json"
+STREAMING_RELATIVE = "client/project/Assets/StreamingAssets"
+OUT_RELATIVE = "out/ios"
+DEFAULT_RESOURCE_REPO = "https://github.com/xieliujian/spacetime_game_template_res_ios.git"
+DEFAULT_RESOURCE_DIR = "BuildRes_ios"
+DEFAULT_PRODUCT_NAME = "game"
+DEFAULT_SIGNING_MODE = "unsigned"
+DEFAULT_EXPORT_METHOD = "development"
+DOWNLOAD_PUBLISHER = MODULE_DIR / "download" / "publish.rb"
+DEFAULT_DOWNLOAD_ROOT = "/Users/xieliujian/package-downloads"
+DEFAULT_DOWNLOAD_MAX_VERSIONS = "10"
+LOG_SUFFIX = "_ios.log"
+LOG_TAIL_LINES = 40
+TRUE_VALUES = {"1", "true", "yes", "on"}
+
+
+def _find_template_root(start: Path) -> Path | None:
+    """向上查找模板仓库根目录：同时存在 design/table 与 client/spacetime_unity_tools。"""
+    for candidate in (start, *start.parents):
+        has_table = (candidate / "design" / "table").is_dir()
+        has_tools = (candidate / "client" / "spacetime_unity_tools").is_dir()
+        if has_table and has_tools:
+            return candidate
+    return None
+
+
+def _report(text: str) -> None:
+    """输出 Jenkins 描述行，构建列表会显示这行内容。"""
+    print("[结果] " + text, flush=True)
+
+
+def _run(
+    command: list[str],
+    cwd: Path,
+    extra_env: dict[str, str] | None = None,
+    log_path: Path | None = None,
+) -> None:
+    """执行命令，失败时抛出异常；传入 log_path 时把输出同时写入日志文件。"""
+    print("[run_package_ios] " + " ".join(command), flush=True)
+    if log_path is None:
+        subprocess.run(command, cwd=cwd, check=True, env=extra_env)
+        return
+
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with log_path.open("a", encoding="utf-8", errors="replace") as log_file:
+        log_file.write("$ " + " ".join(command) + "\n")
+        log_file.flush()
+        subprocess.run(
+            command,
+            cwd=cwd,
+            check=True,
+            env=extra_env,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+        )
+
+
+def _print_log_tail(log_path: Path) -> None:
+    """打印 Unity/Xcode 日志尾部，便于 Jenkins 控制台定位失败原因。"""
+    is_log_exists = log_path.is_file()
+    if not is_log_exists:
+        return
+
+    content = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    start_index = max(0, len(content) - LOG_TAIL_LINES)
+    for line in content[start_index:]:
+        print(line, flush=True)
+
+
+def _is_enabled(env_name: str, default_value: str) -> bool:
+    """读取布尔环境变量，支持 1/true/yes/on 视为开启。"""
+    value = os.environ.get(env_name, default_value).strip().lower()
+    return value in TRUE_VALUES
+
+
+def _sync_resources(root: Path, work_root: Path) -> None:
+    """把 iOS 资源仓库同步到工程 StreamingAssets，Unity 会把它打进 Xcode 工程。"""
+    platform_settings = load_platform("ios") or {}
+    resource_repo = remote_url_for_host(
+        platform_settings.get("resource_repo", DEFAULT_RESOURCE_REPO)
+    )
+    resource_dir_name = platform_settings.get("resource_dir", DEFAULT_RESOURCE_DIR)
+    resource_dir = work_root / resource_dir_name
+    git_base = ["git", *github_git_config_args()]
+    is_repo_exists = (resource_dir / ".git").exists()
+    if is_repo_exists:
+        _run([*git_base, "-C", str(resource_dir), "fetch", "origin", "main"], resource_dir)
+        _run([*git_base, "-C", str(resource_dir), "reset", "--hard", "origin/main"], resource_dir)
+    else:
+        _run([*git_base, "clone", "--branch", "main", resource_repo, str(resource_dir)], work_root)
+
+    streaming_dir = root / STREAMING_RELATIVE
+    streaming_dir.mkdir(parents=True, exist_ok=True)
+    for item in resource_dir.iterdir():
+        if item.name == ".git":
+            continue
+        target = streaming_dir / item.name
+        if item.is_dir():
+            shutil.copytree(item, target, dirs_exist_ok=True)
+        else:
+            shutil.copy2(item, target)
+    print("[run_package_ios] 资源已同步到 " + str(streaming_dir), flush=True)
+
+
+def _find_xcodeproj(project_dir: Path) -> Path:
+    """在 Unity 导出目录中定位 Xcode 工程，优先选择 Unity-iPhone.xcodeproj。"""
+    direct_candidates = sorted(project_dir.glob("*.xcodeproj"))
+    preferred = project_dir / "Unity-iPhone.xcodeproj"
+    if preferred.is_dir():
+        return preferred
+    if direct_candidates:
+        return direct_candidates[0]
+    recursive_candidates = sorted(project_dir.rglob("*.xcodeproj"))
+    if recursive_candidates:
+        return recursive_candidates[0]
+    raise RuntimeError(f"Unity 导出目录中没有找到 .xcodeproj：{project_dir}")
+
+
+def _find_exported_ipa(export_dir: Path) -> Path:
+    """查找 exportArchive 产出的 IPA 文件，未找到时抛出异常。"""
+    candidates = sorted(export_dir.glob("*.ipa"))
+    if not candidates:
+        raise RuntimeError(f"xcodebuild 导出目录中没有 IPA：{export_dir}")
+    return candidates[0]
+
+
+def _compress_app_to_ipa(ditto_exe: Path, app_path: Path, ipa_path: Path, staging_dir: Path) -> None:
+    """把 .app 放入 Payload 并使用 macOS ditto 压缩为 IPA，保留权限与符号链接。"""
+    if staging_dir.exists():
+        shutil.rmtree(staging_dir)
+    payload_dir = staging_dir / "Payload"
+    payload_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(app_path, payload_dir / app_path.name, symlinks=True)
+    ipa_path.parent.mkdir(parents=True, exist_ok=True)
+    _run(
+        [str(ditto_exe), "-c", "-k", "--sequesterRsrc", "--keepParent", "Payload", str(ipa_path)],
+        staging_dir,
+    )
+
+
+def _build_unsigned_ipa(
+    xcodeproj: Path,
+    project_dir: Path,
+    out_dir: Path,
+    ipa_path: Path,
+    configuration: str,
+    xcodebuild_exe: Path,
+    ditto_exe: Path,
+    xcode_log: Path,
+) -> None:
+    """使用禁用签名的 xcodebuild build 生成 .app，再封装成未签名 IPA。"""
+    scheme = xcodeproj.stem
+    derived_data = out_dir / "derived"
+    _run(
+        [
+            str(xcodebuild_exe),
+            "-project",
+            str(xcodeproj),
+            "-scheme",
+            scheme,
+            "-configuration",
+            configuration,
+            "-sdk",
+            "iphoneos",
+            "-derivedDataPath",
+            str(derived_data),
+            "CODE_SIGNING_ALLOWED=NO",
+            "CODE_SIGNING_REQUIRED=NO",
+            "CODE_SIGN_IDENTITY=",
+            "build",
+        ],
+        project_dir,
+        log_path=xcode_log,
+    )
+    products_dir = derived_data / "Build" / "Products" / f"{configuration}-iphoneos"
+    app_path = products_dir / f"{scheme}.app"
+    if not app_path.is_dir():
+        app_candidates = sorted(path for path in derived_data.rglob("*.app") if path.is_dir())
+        if not app_candidates:
+            raise RuntimeError(f"xcodebuild 未生成 .app：{products_dir}")
+        app_path = app_candidates[0]
+    _compress_app_to_ipa(ditto_exe, app_path, ipa_path, out_dir / "_ipa_staging")
+    shutil.rmtree(out_dir / "_ipa_staging", ignore_errors=True)
+
+
+def _read_bundle_identifier(config_path: Path) -> str:
+    """从 BuildConfig.json 读取 bundleIdentifier，缺失时返回默认标识。"""
+    import json
+
+    if not config_path.is_file():
+        return "com.spacetime.template"
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "com.spacetime.template"
+    if not isinstance(data, dict):
+        return "com.spacetime.template"
+    value = data.get("bundleIdentifier")
+    return value.strip() if isinstance(value, str) and value.strip() else "com.spacetime.template"
+
+
+def _build_signed_ipa(
+    xcodeproj: Path,
+    project_dir: Path,
+    out_dir: Path,
+    ipa_dir: Path,
+    configuration: str,
+    xcodebuild_exe: Path,
+    xcode_log: Path,
+    config_path: Path,
+) -> Path:
+    """使用 Jenkins 凭据环境变量执行 archive 与 exportArchive，生成已签名 IPA。"""
+    team_id = os.environ.get("IOS_TEAM_ID", "").strip()
+    is_team_missing = not team_id
+    if is_team_missing:
+        raise RuntimeError("已签名构建必须设置 IOS_TEAM_ID")
+    export_method = os.environ.get("IOS_EXPORT_METHOD", DEFAULT_EXPORT_METHOD).strip()
+    profile = os.environ.get("IOS_PROVISIONING_PROFILE_SPECIFIER", "").strip()
+    identity = os.environ.get("IOS_CODE_SIGN_IDENTITY", "").strip()
+    bundle_identifier = os.environ.get("IOS_BUNDLE_IDENTIFIER", "").strip() or _read_bundle_identifier(config_path)
+    scheme = xcodeproj.stem
+    archive_path = out_dir / f"{scheme}.xcarchive"
+
+    archive_command = [
+        str(xcodebuild_exe),
+        "-project",
+        str(xcodeproj),
+        "-scheme",
+        scheme,
+        "-configuration",
+        configuration,
+        "-destination",
+        "generic/platform=iOS",
+        "-archivePath",
+        str(archive_path),
+        f"DEVELOPMENT_TEAM={team_id}",
+    ]
+    if profile:
+        archive_command.extend(["CODE_SIGN_STYLE=Manual", f"PROVISIONING_PROFILE_SPECIFIER={profile}"])
+    else:
+        archive_command.append("CODE_SIGN_STYLE=Automatic")
+    if identity:
+        archive_command.append(f"CODE_SIGN_IDENTITY={identity}")
+    archive_command.append("archive")
+    _run(archive_command, project_dir, log_path=xcode_log)
+
+    export_options: dict[str, object] = {
+        "method": export_method,
+        "teamID": team_id,
+        "signingStyle": "manual" if profile else "automatic",
+        "compileBitcode": False,
+        "stripSwiftSymbols": True,
+    }
+    if profile:
+        export_options["provisioningProfiles"] = {bundle_identifier: profile}
+    export_options_path = out_dir / "ExportOptions.plist"
+    with export_options_path.open("wb") as plist_file:
+        plistlib.dump(export_options, plist_file)
+
+    if ipa_dir.exists():
+        shutil.rmtree(ipa_dir)
+    ipa_dir.mkdir(parents=True, exist_ok=True)
+    _run(
+        [
+            str(xcodebuild_exe),
+            "-exportArchive",
+            "-archivePath",
+            str(archive_path),
+            "-exportOptionsPlist",
+            str(export_options_path),
+            "-exportPath",
+            str(ipa_dir),
+        ],
+        project_dir,
+        log_path=xcode_log,
+    )
+    return _find_exported_ipa(ipa_dir)
+
+
+def _publish_artifact(
+    root: Path,
+    ipa_path: Path,
+    timestamp: str,
+    build_number: str,
+    variant: str,
+) -> None:
+    """把本次 IPA 发布到本机下载站，文件名和版本目录均带时间戳。"""
+    if _is_enabled("DOWNLOAD_PUBLISH_DISABLED", "false"):
+        print("[run_package_ios] 已禁用下载站发布", flush=True)
+        return
+
+    ruby_exe = os.environ.get("RUBY_EXE", "").strip() or shutil.which("ruby") or "/usr/bin/ruby"
+    is_ruby_missing = not Path(ruby_exe).is_file()
+    if is_ruby_missing:
+        raise RuntimeError("找不到 Ruby，无法发布 IPA 到下载站: " + ruby_exe)
+    download_root = os.environ.get("DOWNLOAD_ROOT", DEFAULT_DOWNLOAD_ROOT).strip()
+    max_versions = os.environ.get("DOWNLOAD_MAX_VERSIONS", DEFAULT_DOWNLOAD_MAX_VERSIONS).strip()
+    command = [
+        ruby_exe,
+        str(DOWNLOAD_PUBLISHER),
+        "--platform",
+        "ios",
+        "--source",
+        str(ipa_path),
+        "--root",
+        download_root,
+        "--product",
+        DEFAULT_PRODUCT_NAME,
+        "--timestamp",
+        timestamp,
+        "--build-number",
+        build_number,
+        "--max-versions",
+        max_versions,
+    ]
+    if variant:
+        command.extend(["--variant", variant])
+    _run(command, root)
+
+
+def main() -> int:
+    """导出 Xcode 工程、生成 IPA 并发布到本机下载站。"""
+    if sys.platform != "darwin":
+        print("[run_package_ios] iOS 打包只能在 macOS 上执行", file=sys.stderr)
+        _report("失败：iOS 打包需要 macOS 节点")
+        return 1
+
+    if not _is_enabled("BUILD_IOS", "true"):
+        _report("失败：未勾选 BUILD_IOS")
+        return 1
+
+    root = _find_template_root(MODULE_DIR)
+    if root is None:
+        print(f"[run_package_ios] 找不到模板仓库根目录，当前脚本位于 {MODULE_DIR}", file=sys.stderr)
+        _report("失败：找不到模板仓库根目录")
+        return 1
+
+    is_debug_enabled = _is_enabled("BUILD_DEBUG", "true")
+    debug_value = "true" if is_debug_enabled else "false"
+    signing_mode = os.environ.get("IOS_SIGNING_MODE", DEFAULT_SIGNING_MODE).strip().lower()
+    is_signing_mode_valid = signing_mode in ("unsigned", "signed")
+    if not is_signing_mode_valid:
+        print(f"[run_package_ios] 不支持的 IOS_SIGNING_MODE：{signing_mode}", file=sys.stderr)
+        _report("失败：IOS_SIGNING_MODE 只支持 unsigned 或 signed")
+        return 1
+
+    unity_exe = Path(os.environ.get("UNITY_EXE", DEFAULT_MAC_UNITY_EXE))
+    xcodebuild_exe = Path(os.environ.get("XCODEBUILD_EXE", DEFAULT_XCODEBUILD_EXE))
+    ditto_exe = Path(os.environ.get("DITTO_EXE", DEFAULT_DITTO_EXE))
+    timestamp = datetime.now().strftime("%Y_%m_%d_%H%M%S")
+    work_root = root.parent
+    out_dir = work_root / OUT_RELATIVE / timestamp
+    project_dir = out_dir / "project"
+    ipa_dir = out_dir / "ipa"
+    config_path = root / CONFIG_RELATIVE
+    log_dir = work_root / "log"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    build_number = os.environ.get("BUILD_NUMBER", "").strip()
+    log_name = build_number if build_number else "local"
+    unity_log_path = log_dir / (log_name + LOG_SUFFIX)
+    xcode_log_path = log_dir / (log_name + "_xcode.log")
+    build_version = "0.0." + build_number if build_number.isdigit() else ""
+    configuration = os.environ.get(
+        "IOS_XCODE_CONFIGURATION", "Debug" if is_debug_enabled else "Release"
+    ).strip()
+
+    try:
+        git_command = ["git"]
+        if os.name == "nt":
+            git_command.extend(["-c", "url.https://github.com/.insteadOf=git@github.com:"])
+        git_command.extend(
+            ["submodule", "update", "--init", "--force", "--recursive", *TEMPLATE_SUBMODULES]
+        )
+        _run(git_command, root)
+        _sync_resources(root, work_root)
+
+        if project_dir.exists():
+            print("[run_package_ios] 清理上次导出的 Xcode 工程 " + str(project_dir), flush=True)
+            shutil.rmtree(project_dir, ignore_errors=True)
+
+        unity_command = [
+            str(unity_exe),
+            "-batchmode",
+            "-quit",
+            "-projectPath",
+            str(root / PROJECT_RELATIVE),
+            "-buildTarget",
+            "iOS",
+            "-executeMethod",
+            UNITY_EXECUTE_METHOD,
+            "-logFile",
+            str(unity_log_path),
+            "-BUILD_OUTPUT",
+            str(project_dir),
+            "-BUILD_CONFIG",
+            str(config_path),
+            "-BUILD_DEBUG",
+            debug_value,
+        ]
+        if build_version:
+            unity_command.extend(["-BUILD_VERSION", build_version])
+        with debug_define_response_file(root / PROJECT_RELATIVE, is_debug_enabled):
+            _run(unity_command, root)
+
+        xcodeproj = _find_xcodeproj(project_dir)
+        is_project_only = _is_enabled("IOS_EXPORT_PROJECT_ONLY", "false")
+        if is_project_only:
+            archive_base = work_root / OUT_RELATIVE / f"game_{timestamp}_xcode"
+            archive_path = shutil.make_archive(str(archive_base), "zip", project_dir)
+            print("[run_package_ios] Xcode 工程已归档：" + archive_path, flush=True)
+            _report("成功：iOS Xcode 工程导出")
+            return 0
+
+        if signing_mode == "signed":
+            exported_ipa = _build_signed_ipa(
+                xcodeproj,
+                project_dir,
+                out_dir,
+                ipa_dir,
+                configuration,
+                xcodebuild_exe,
+                xcode_log_path,
+                config_path,
+            )
+            ipa_path = ipa_dir / f"game_{timestamp}.ipa"
+            if exported_ipa != ipa_path:
+                exported_ipa.replace(ipa_path)
+            variant = ""
+        else:
+            ipa_path = ipa_dir / f"game_{timestamp}_unsigned.ipa"
+            _build_unsigned_ipa(
+                xcodeproj,
+                project_dir,
+                out_dir,
+                ipa_path,
+                configuration,
+                xcodebuild_exe,
+                ditto_exe,
+                xcode_log_path,
+            )
+            variant = "unsigned"
+
+        _publish_artifact(root, ipa_path, timestamp, build_number, variant)
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        print(f"[run_package_ios] 失败：{error}", file=sys.stderr)
+        _print_log_tail(unity_log_path)
+        _print_log_tail(xcode_log_path)
+        _report("失败：iOS 打包，原因见控制台")
+        return 1
+
+    ipa_size = ipa_path.stat().st_size
+    print(f"[run_package_ios] IPA 输出：{ipa_path}，大小 {ipa_size} 字节", flush=True)
+    _report("成功：iOS 打包")
+    return 0
+
+
+if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+    os.environ.setdefault("PYTHONUTF8", "1")
+    raise SystemExit(main())

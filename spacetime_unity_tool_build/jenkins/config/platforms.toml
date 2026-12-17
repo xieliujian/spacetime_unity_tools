@@ -26,3 +26,15 @@ audio_source = "client/art/fmod/default/Build/Mobile"
 # Unity 构建目标，资源打包和 APK 构建都切到这个目标
 build_target = "Android"
 
+[ios]
+# 平台显示名，写在日志和构建描述里
+label = "iOS"
+# 该平台的资源仓库地址，资源任务提交到这里
+resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_ios.git"
+# 工作区里克隆资源仓库的目录名，与 Windows、Android 分开避免互相覆盖
+resource_dir = "BuildRes_ios"
+# FMOD 银行来源目录，Android 与 iOS 共用 FMOD Studio 的移动平台银行
+audio_source = "client/art/fmod/default/Build/Mobile"
+# Unity 构建目标，资源打包、Xcode 工程导出和 iOS 包构建都使用该目标
+build_target = "iOS"
+

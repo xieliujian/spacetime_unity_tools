@@ -10,9 +10,16 @@
 
 只重建单个任务时用 `--preset config` 或 `--preset shader`。
 
-只重建 Android/Windows 视图标签页时执行：
+只部署 Android 或 iOS 平台时用 `--platform android` 或 `--platform ios`：
+
+    python job_setup.py --platform android
+    python job_setup.py --platform ios --ios-node macos
+
+只重建视图标签页时执行：
 
     python job_setup.py --views-only
+
+macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参数会原样传给 `job_setup.py`。
 
 ## 平台视图标签页
 
@@ -20,6 +27,7 @@
 
 - `Windows`：包含 `spacetime_template_Windows_Res_Audio`、`spacetime_template_Windows_Res_Config`、`spacetime_template_Windows_Res_Shader`、`spacetime_template_Windows_Res_UI`、`spacetime_template_Windows_Pkg`，当前 5 个任务都是 Windows 的资源与包。
 - `Android`：包含 `spacetime_template_Android_Res_Audio`、`spacetime_template_Android_Res_Config`、`spacetime_template_Android_Res_Shader`、`spacetime_template_Android_Res_UI`、`spacetime_template_Android_Pkg`。
+- `iOS`：包含 `spacetime_template_iOS_Res_Audio`、`spacetime_template_iOS_Res_Config`、`spacetime_template_iOS_Res_Shader`、`spacetime_template_iOS_Res_UI`、`spacetime_template_iOS_Pkg`。
 
 ## 脚本分工
 
@@ -28,9 +36,11 @@
 | run_res.py | Jenkins 构建入口：更新子模块，按参数调 package_res.py，输出构建描述行 |
 | run_audio.py | 把 FMOD 银行同步到资源仓库 |
 | run_package_win.py | 构建 Windows 玩家包并提交发布仓库 |
-| run_package_android.py | 导出 Android Gradle 工程，用 gradle assembleRelease 出 APK，只在 Jenkins 归档 |
+| run_package_android.py | 导出 Android Gradle 工程，用 gradle assembleRelease 出 APK 并发布下载站 |
+| run_package_ios.py | 在 macOS 导出 Unity Xcode 工程，用 xcodebuild 生成 IPA 并发布下载站 |
 | job_setup.py | 写入任务的源码管理、参数、构建命令、归档路径和构建描述规则 |
 | setup_jenkins.bat | 双击入口，调用 job_setup.py --preset all |
+| setup_jenkins_macos.sh | macOS 部署入口，可指定 PYTHON_EXE 并部署 Android/iOS 任务 |
 | download/server.rb | 本机局域网构建包下载站，提供 Android/iOS 时间版本目录与 Range 下载 |
 | download/publish.rb | 发布 APK/IPA 到下载站时间目录并执行版本保留清理 |
 | download/install_download_server_macos.sh | 在 macOS 用户目录安装下载站 LaunchAgent |
@@ -55,11 +65,12 @@
 | --- | --- | --- |
 | `windows` | `spacetime_game_template_res_standalone` | 工作区 `BuildRes` |
 | `android` | `spacetime_game_template_res_android` | 工作区 `BuildRes_android` |
+| `ios` | `spacetime_game_template_res_ios` | 工作区 `BuildRes_ios` |
 
 构建命令用 `RES_PLATFORM` 选择平台，新增平台时在 TOML 里加一节同名配置即可。
-Android 音效取 `client/art/fmod/default/Build/Mobile`，FMOD Studio 的移动平台银行导出到这里，缺失时任务直接报失败。
+Android 与 iOS 音效都取 `client/art/fmod/default/Build/Mobile`，FMOD Studio 的移动平台银行导出到这里，缺失时任务直接报失败。
 
-Android 打包的 gradle 按顺序解析：导出工程里的 `gradlew.bat`、环境变量 `GRADLE_EXE`、脚本里的 `DEFAULT_GRADLE_EXE`、PATH 上的 `gradle`。
+Android 打包的 gradle 按顺序解析：导出工程里的 `gradlew`/`gradlew.bat`、环境变量 `GRADLE_EXE`、Windows 默认路径、PATH 上的 `gradle`。
 
 ## 任务内容
 
@@ -69,6 +80,9 @@ Android 打包的 gradle 按顺序解析：导出工程里的 `gradlew.bat`、�
 - 构建命令：chcp 65001、设置 PYTHON_EXE、更新两个子模块、执行本目录的 run_res.py
 - 归档：Config 为 BuildRes/config/**，Shader 为 BuildRes/depend/**、BuildRes/*.txt 与 log/**
 - 构建描述：提取控制台的 [结果] 行；拉取超时用兜底文案
+- 跨平台执行：Windows 任务使用批处理；iOS 任务固定使用 Shell 并锁定 `--ios-node` 指定的 macOS 节点标签（默认 `macos`）；Android 任务在 macOS/Linux 控制器上自动改用 Shell
+- APK/IPA 发布：打包成功后生成 `game_YYYY_MM_DD_HHMMSS.apk` / `.ipa`，同时写入下载站 `<下载根目录>/<platform>/<时间目录>/`，每平台保留最近 10 个版本
+- iOS 签名：默认 `IOS_SIGNING_MODE=unsigned` 生成可下载的未签名 IPA；Jenkins 注入 `IOS_TEAM_ID` 等凭据后可设置 `IOS_SIGNING_MODE=signed` 走 archive/exportArchive
 
 ## Shader 日志
 
@@ -82,6 +96,7 @@ Jenkins 上每次 Shader 打包会先清空 Library/ShaderCache，强制重新�
 
 - 构建描述依赖 Jenkins 插件 description-setter。
 - 本机 Jenkins 由 D:\jenkins\start-jenkins.bat 直接拉起，页面的 restart 接口不可用；重启用 POST /exit，再以 -UseNewEnvironment 启动，避免继承调用方终端的 GIT_CONFIG_* 变量。
+- macOS 本机安装使用 `/Users/xieliujian/jenkins/start-jenkins.sh` 和 `com.spacetime.jenkins` LaunchAgent，监听 `0.0.0.0:8080` 且关闭登录校验；机器自动登录用户后会开机拉起。
 - 任务重建时如果更新接口返回 500，脚本会自动删除旧任务再建。
 
 ## 构建包下载站

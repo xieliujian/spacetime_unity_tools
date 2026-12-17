@@ -17,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from platform_config import load_platform, resolve_platform_name
+from platform_config import load_platform, remote_url_for_host, resolve_platform_name
 
 MODULE_DIR = Path(__file__).resolve().parent
 SUBMODULES = (
@@ -83,7 +83,7 @@ def main() -> int:
         _report("失败：平台配置缺少 " + platform)
         return 1
 
-    resource_repo = platform_settings["resource_repo"]
+    resource_repo = remote_url_for_host(platform_settings["resource_repo"])
     repo_subdir = platform_settings["resource_dir"]
     selected = _selected_tasks()
     if not selected:
@@ -94,19 +94,11 @@ def main() -> int:
     task_flags = ["--" + flag for flag, _ in selected]
 
     try:
-        _run(
-            [
-                "git",
-                "-c",
-                "url.https://github.com/.insteadOf=git@github.com:",
-                "submodule",
-                "update",
-                "--init",
-                "--recursive",
-                *SUBMODULES,
-            ],
-            root,
-        )
+        git_command = ["git"]
+        if os.name == "nt":
+            git_command.extend(["-c", "url.https://github.com/.insteadOf=git@github.com:"])
+        git_command.extend(["submodule", "update", "--init", "--recursive", *SUBMODULES])
+        _run(git_command, root)
 
         if not TOOL_ENTRY.is_file():
             print(f"[run_res] 找不到工具入口：{TOOL_ENTRY}", file=sys.stderr)

@@ -83,3 +83,18 @@ def resolve_platform_name() -> str:
     value = os.environ.get("RES_PLATFORM", DEFAULT_PLATFORM).strip().lower()
     return value
 
+
+def remote_url_for_host(url: str) -> str:
+    """非 Windows 宿主把 GitHub HTTPS 仓库地址转为 SSH，避免本机 Jenkins 走慢速 HTTPS。"""
+    is_github_https = url.startswith("https://github.com/")
+    if os.name != "nt" and is_github_https:
+        return "git@github.com:" + url[len("https://github.com/") :]
+    return url
+
+
+def github_git_config_args() -> list[str]:
+    """返回 git 命令前参数：非 Windows 宿主临时把 GitHub HTTPS 重写到 SSH。"""
+    if os.name == "nt":
+        return []
+    return ["-c", "url.git@github.com:.insteadOf=https://github.com/"]
+

@@ -1,0 +1,139 @@
+"""验证 Android 与 iOS Jenkins 任务预设、视图和跨平台构建命令生成。"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import shlex
+from pathlib import Path
+from typing import Any
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+JOB_SETUP_PATH = PROJECT_ROOT / "jenkins" / "job_setup.py"
+PLATFORM_CONFIG_PATH = PROJECT_ROOT / "jenkins" / "platform_config.py"
+
+
+def _load_job_setup() -> Any:
+    """通过文件路径加载独立脚本，避免依赖当前工作目录和 sys.path。"""
+    spec = importlib.util.spec_from_file_location("jenkins_job_setup", JOB_SETUP_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+JOB_SETUP = _load_job_setup()
+
+
+def _load_platform_config() -> Any:
+    """加载平台配置模块，验证 TOML 与宿主远程地址转换。"""
+    spec = importlib.util.spec_from_file_location("jenkins_platform_config", PLATFORM_CONFIG_PATH)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PLATFORM_CONFIG = _load_platform_config()
+
+
+def test_android_and_ios_presets_and_views_are_complete() -> None:
+    """验证 Android、iOS 各包含 5 个完整任务并归入各自平台视图。"""
+    android_jobs = [JOB_SETUP.PRESETS[name]["job"] for name in JOB_SETUP.select_presets("android")]
+    ios_jobs = [JOB_SETUP.PRESETS[name]["job"] for name in JOB_SETUP.select_presets("ios")]
+
+    assert len(android_jobs) == 5
+    assert len(ios_jobs) == 5
+    assert set(android_jobs) == set(JOB_SETUP.VIEWS["Android"])
+    assert set(ios_jobs) == set(JOB_SETUP.VIEWS["iOS"])
+    assert "spacetime_template_iOS_Pkg" in ios_jobs
+    assert "spacetime_template_Android_Pkg" in android_jobs
+
+
+def test_posix_command_exports_platform_and_runs_ios_entry() -> None:
+    """验证 macOS/Linux 命令使用 POSIX 语法且正确引用 Python 路径。"""
+    python_path = "/Users/example/Python 3/bin/python3"
+    command = JOB_SETUP.build_command(python_path, "ios", "ios", "posix")
+
+    assert "chcp" not in command.lower()
+    assert "export RES_PLATFORM=ios" in command
+    assert shlex.quote(python_path) + " " + JOB_SETUP.IOS_ENTRY_SCRIPT in command
+    assert JOB_SETUP.POSIX_SUBMODULE_COMMAND in command
+    assert ".insteadOf=git@github.com:" not in command
+
+
+def test_windows_command_keeps_batch_syntax() -> None:
+    """验证 Windows 控制器继续生成批处理命令并保留平台环境变量。"""
+    command = JOB_SETUP.build_command(
+        "C:/Python310/python.exe", "android", "android", "windows"
+    )
+
+    assert command.startswith("chcp 65001 >nul\r\n")
+    assert 'set "PYTHON_EXE=C:/Python310/python.exe"' in command
+    assert 'set "RES_PLATFORM=android"' in command
+    assert '"%PYTHON_EXE%" ' + JOB_SETUP.ANDROID_ENTRY_SCRIPT in command
+    assert "export " not in command
+
+
+def test_ios_package_job_uses_shell_macos_node_and_debug_parameters() -> None:
+    """验证 iOS 打包任务锁定 macOS 节点、使用 Shell 并提供打包与 Debug 参数。"""
+    xml = JOB_SETUP.build_job_xml(
+        JOB_SETUP.PRESETS["ios_pkg"], "/Users/example/python3", "auto", "macos"
+    )
+
+    assert "<assignedNode>macos</assignedNode>" in xml
+    assert "<canRoam>false</canRoam>" in xml
+    assert "<hudson.tasks.Shell>" in xml
+    assert "<hudson.tasks.BatchFile>" not in xml
+    assert "<name>BUILD_IOS</name>" in xml
+    assert "<name>BUILD_DEBUG</name>" in xml
+    assert "export RES_PLATFORM=ios" in xml
+    assert JOB_SETUP.IOS_ENTRY_SCRIPT in xml
+    assert "out/ios/**/*.ipa" in xml
+
+
+def test_android_package_job_uses_posix_shell_without_macos_node_restriction() -> None:
+    """验证在 macOS 部署时 Android 任务使用 Shell，但不被错误限制到 iOS 节点配置。"""
+    xml = JOB_SETUP.build_job_xml(
+        JOB_SETUP.PRESETS["android_pkg"], "/Users/example/python3", "posix", "macos"
+    )
+
+    assert "<assignedNode>" not in xml
+    assert "<canRoam>true</canRoam>" in xml
+    assert "<hudson.tasks.Shell>" in xml
+    assert "export RES_PLATFORM=android" in xml
+    assert JOB_SETUP.ANDROID_ENTRY_SCRIPT in xml
+
+
+def test_runner_selection_respects_fixed_platforms() -> None:
+    """验证 Windows 任务始终用批处理、iOS 始终用 Shell、Android 随宿主系统选择。"""
+    assert JOB_SETUP.resolve_runner(JOB_SETUP.PRESETS["windows"], "auto") == "windows"
+    assert JOB_SETUP.resolve_runner(JOB_SETUP.PRESETS["ios_pkg"], "auto") == "posix"
+    expected_android_runner = "windows" if os.name == "nt" else "posix"
+    assert JOB_SETUP.resolve_runner(JOB_SETUP.PRESETS["android_pkg"], "auto") == expected_android_runner
+
+
+def test_ios_view_xml_lists_all_ios_jobs() -> None:
+    """验证生成的 iOS 视图配置包含全部 iOS 任务名称。"""
+    xml = JOB_SETUP.build_view_xml("iOS", JOB_SETUP.VIEWS["iOS"])
+
+    for job_name in JOB_SETUP.VIEWS["iOS"]:
+        assert f"<string>{job_name}</string>" in xml
+
+
+def test_platform_toml_contains_android_and_ios_mobile_audio_settings() -> None:
+    """验证 Android 与 iOS 平台复用移动 FMOD 银行并指向各自独立资源目录。"""
+    platforms = PLATFORM_CONFIG.load_platforms()
+
+    assert platforms["android"]["resource_dir"] == "BuildRes_android"
+    assert platforms["ios"]["resource_dir"] == "BuildRes_ios"
+    assert platforms["android"]["audio_source"] == "client/art/fmod/default/Build/Mobile"
+    assert platforms["ios"]["audio_source"] == "client/art/fmod/default/Build/Mobile"
+
+
+def test_remote_url_for_host_selects_ssh_only_on_posix() -> None:
+    """验证非 Windows 宿主把 GitHub HTTPS 仓库地址转为 SSH，Windows 保持 HTTPS。"""
+    https_url = "https://github.com/xieliujian/example.git"
+    expected = "git@github.com:xieliujian/example.git" if os.name != "nt" else https_url
+
+    assert PLATFORM_CONFIG.remote_url_for_host(https_url) == expected

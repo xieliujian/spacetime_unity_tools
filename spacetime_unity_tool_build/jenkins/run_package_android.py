@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 MODULE_DIR = Path(__file__).resolve().parent
@@ -24,6 +25,7 @@ BUILD_SRC = MODULE_DIR.parent / "src"
 if str(BUILD_SRC) not in sys.path:
     sys.path.insert(0, str(BUILD_SRC))
 from package.csc_rsp import debug_define_response_file  # noqa: E402
+from platform_config import github_git_config_args, load_platform, remote_url_for_host  # noqa: E402
 
 TEMPLATE_SUBMODULES = (
     "client/spacetime_unity_tools",
@@ -31,10 +33,11 @@ TEMPLATE_SUBMODULES = (
 )
 UNITY_EXECUTE_METHOD = "ST.Core.PlayerBuilder.BuildAndroid"
 DEFAULT_UNITY_EXE = "D:/Program Files/Unity 2022.3.35f1/Editor/Unity.exe"
+DEFAULT_MAC_UNITY_EXE = "/Applications/Unity/Hub/Editor/2022.3.35f1/Unity.app/Contents/MacOS/Unity"
 DEFAULT_GRADLE_EXE = "D:/gradle-7.6.6/bin/gradle.bat"
 DEFAULT_JAVA_HOME = "C:/Program Files/Java/jdk-15"
 PROJECT_RELATIVE = "out/android/project"
-APK_RELATIVE = "out/android/game.apk"
+APK_DIR_RELATIVE = "out/android"
 CONFIG_RELATIVE = "client/project/BuildConfig.json"
 GRADLE_TASK = "assembleRelease"
 APK_NAME_PREFIX = "launcher-release"
@@ -44,10 +47,13 @@ TRUE_VALUES = {"1", "true", "yes", "on"}
 BUILD_TARGET = "Android"
 DEFAULT_ARCH = "ARM64"
 RESOURCE_REPO = "https://github.com/xieliujian/spacetime_game_template_res_android.git"
-RESOURCE_DIR_NAME = "Res_android"
+RESOURCE_DIR_NAME = "BuildRes_android"
 STREAMING_RELATIVE = "client/project/Assets/StreamingAssets"
 SDK_RELATIVE = "client/project/SDK"
 DEFAULT_SDK_CHANNEL = "SDKBase"
+DOWNLOAD_PUBLISHER = MODULE_DIR / "download" / "publish.rb"
+DEFAULT_DOWNLOAD_ROOT = "/Users/xieliujian/package-downloads"
+DEFAULT_DOWNLOAD_MAX_VERSIONS = "10"
 
 
 def _find_template_root(start: Path) -> Path | None:
@@ -85,12 +91,21 @@ def _print_log_tail(log_path: Path) -> None:
 
 def _resolve_android_java_home(unity_exe: Path) -> str:
     """按 Unity OpenJDK、默认 JDK、环境变量 JAVA_HOME 的顺序定位 gradle 用的 JDK。"""
-    editor_data = unity_exe.parent / "Data"
-    java_home = editor_data / "PlaybackEngines" / "AndroidPlayer" / "OpenJDK"
-    is_java_home_exists = java_home.is_dir()
-    if is_java_home_exists:
-        java_home_text = str(java_home)
-        return java_home_text
+    editor_root = unity_exe.parent
+    is_mac_editor = editor_root.name == "MacOS"
+    if is_mac_editor:
+        editor_root = editor_root.parent
+    java_home_candidates = [
+        editor_root / "PlaybackEngines" / "AndroidPlayer" / "OpenJDK",
+        editor_root / "Data" / "PlaybackEngines" / "AndroidPlayer" / "OpenJDK",
+    ]
+    if len(unity_exe.parents) > 3:
+        java_home_candidates.append(
+            unity_exe.parents[3] / "PlaybackEngines" / "AndroidPlayer" / "OpenJDK"
+        )
+    for java_home in java_home_candidates:
+        if java_home.is_dir():
+            return str(java_home)
 
     # Gradle 7.6 不支持 Java 21，Jenkins 环境里的 JAVA_HOME 不能直接沿用
     default_java = Path(DEFAULT_JAVA_HOME)
@@ -105,11 +120,14 @@ def _resolve_android_java_home(unity_exe: Path) -> str:
 
 def _resolve_gradle_command(project_dir: Path) -> str:
     """按 gradlew、GRADLE_EXE、默认安装路径、PATH 的顺序解析 gradle 命令。"""
-    wrapper = project_dir / "gradlew.bat"
-    is_wrapper_exists = wrapper.is_file()
-    if is_wrapper_exists:
-        wrapper_text = str(wrapper)
-        return wrapper_text
+    wrapper_names = ("gradlew.bat", "gradlew") if os.name == "nt" else ("gradlew", "gradlew.bat")
+    for wrapper_name in wrapper_names:
+        wrapper = project_dir / wrapper_name
+        is_wrapper_exists = wrapper.is_file()
+        if is_wrapper_exists:
+            if wrapper_name == "gradlew" and not os.access(wrapper, os.X_OK):
+                wrapper.chmod(wrapper.stat().st_mode | 0o111)
+            return str(wrapper)
 
     gradle_exe = os.environ.get("GRADLE_EXE", "").strip()
     has_env_gradle = bool(gradle_exe)
@@ -117,11 +135,11 @@ def _resolve_gradle_command(project_dir: Path) -> str:
         return gradle_exe
 
     # Unity 导出工程不带 gradlew，缺省用本机安装的 gradle
-    default_gradle = Path(DEFAULT_GRADLE_EXE)
-    is_default_exists = default_gradle.is_file()
-    if is_default_exists:
-        default_text = str(default_gradle)
-        return default_text
+    if os.name == "nt":
+        default_gradle = Path(DEFAULT_GRADLE_EXE)
+        is_default_exists = default_gradle.is_file()
+        if is_default_exists:
+            return str(default_gradle)
 
     path_gradle = shutil.which("gradle")
     if path_gradle is None:
@@ -149,13 +167,17 @@ def _find_release_apk(project_dir: Path) -> Path | None:
 
 def _sync_resources(root: Path, work_root: Path) -> None:
     """把 Android 资源仓库同步到工程 StreamingAssets，Unity 会把它打进 APK 的 assets 目录。"""
-    resource_dir = work_root / RESOURCE_DIR_NAME
+    platform_settings = load_platform("android") or {}
+    resource_repo = remote_url_for_host(platform_settings.get("resource_repo", RESOURCE_REPO))
+    resource_dir_name = platform_settings.get("resource_dir", RESOURCE_DIR_NAME)
+    resource_dir = work_root / resource_dir_name
+    git_base = ["git", *github_git_config_args()]
     is_repo_exists = (resource_dir / ".git").exists()
     if is_repo_exists:
-        _run(["git", "-C", str(resource_dir), "fetch", "origin", "main"], resource_dir)
-        _run(["git", "-C", str(resource_dir), "reset", "--hard", "origin/main"], resource_dir)
+        _run([*git_base, "-C", str(resource_dir), "fetch", "origin", "main"], resource_dir)
+        _run([*git_base, "-C", str(resource_dir), "reset", "--hard", "origin/main"], resource_dir)
     else:
-        _run(["git", "clone", "--branch", "main", RESOURCE_REPO, str(resource_dir)], work_root)
+        _run([*git_base, "clone", "--branch", "main", resource_repo, str(resource_dir)], work_root)
 
     streaming_dir = root / STREAMING_RELATIVE
     streaming_dir.mkdir(parents=True, exist_ok=True)
@@ -170,6 +192,54 @@ def _sync_resources(root: Path, work_root: Path) -> None:
         else:
             shutil.copy2(item, target)
     print("[run_package_android] 资源已同步到 " + str(streaming_dir), flush=True)
+
+
+def _default_unity_exe() -> str:
+    """按当前系统选择 Unity 编辑器默认路径，优先使用环境变量覆盖。"""
+    if sys.platform == "darwin":
+        return DEFAULT_MAC_UNITY_EXE
+    return DEFAULT_UNITY_EXE
+
+
+def _publish_artifact(
+    root: Path,
+    apk_path: Path,
+    timestamp: str,
+    build_number: str,
+) -> None:
+    """把本次 APK 发布到本机下载站，文件名和版本目录均带时间戳。"""
+    disabled_value = os.environ.get("DOWNLOAD_PUBLISH_DISABLED", "").strip().lower()
+    if disabled_value in TRUE_VALUES:
+        print("[run_package_android] 已禁用下载站发布", flush=True)
+        return
+
+    ruby_exe = os.environ.get("RUBY_EXE", "").strip() or shutil.which("ruby") or "/usr/bin/ruby"
+    is_ruby_missing = not Path(ruby_exe).is_file()
+    if is_ruby_missing:
+        raise RuntimeError("找不到 Ruby，无法发布 APK 到下载站: " + ruby_exe)
+    download_root = os.environ.get("DOWNLOAD_ROOT", DEFAULT_DOWNLOAD_ROOT).strip()
+    max_versions = os.environ.get("DOWNLOAD_MAX_VERSIONS", DEFAULT_DOWNLOAD_MAX_VERSIONS).strip()
+    _run(
+        [
+            ruby_exe,
+            str(DOWNLOAD_PUBLISHER),
+            "--platform",
+            "android",
+            "--source",
+            str(apk_path),
+            "--root",
+            download_root,
+            "--product",
+            "game",
+            "--timestamp",
+            timestamp,
+            "--build-number",
+            build_number,
+            "--max-versions",
+            max_versions,
+        ],
+        root,
+    )
 
 
 def _read_sdk_channel(config_path: Path) -> str:
@@ -236,11 +306,12 @@ def main() -> int:
     if not is_debug_enabled:
         debug_value = "false"
 
-    unity_exe = Path(os.environ.get("UNITY_EXE", DEFAULT_UNITY_EXE))
+    unity_exe = Path(os.environ.get("UNITY_EXE", _default_unity_exe()))
+    timestamp = datetime.now().strftime("%Y_%m_%d_%H%M%S")
     # 产物放在工作区根目录，与 src 同级，方便 Jenkins 归档
     work_root = root.parent
     project_dir = work_root / PROJECT_RELATIVE
-    apk_path = work_root / APK_RELATIVE
+    apk_path = work_root / APK_DIR_RELATIVE / f"game_{timestamp}.apk"
     config_path = root / CONFIG_RELATIVE
     log_dir = work_root / "log"
     log_dir.mkdir(parents=True, exist_ok=True)
@@ -254,20 +325,13 @@ def main() -> int:
     target_arch = os.environ.get("ANDROID_ARCH", DEFAULT_ARCH).strip()
 
     try:
-        _run(
-            [
-                "git",
-                "-c",
-                "url.https://github.com/.insteadOf=git@github.com:",
-                "submodule",
-                "update",
-                "--init",
-                "--force",
-                "--recursive",
-                *TEMPLATE_SUBMODULES,
-            ],
-            root,
+        git_command = ["git"]
+        if os.name == "nt":
+            git_command.extend(["-c", "url.https://github.com/.insteadOf=git@github.com:"])
+        git_command.extend(
+            ["submodule", "update", "--init", "--force", "--recursive", *TEMPLATE_SUBMODULES]
         )
+        _run(git_command, root)
 
         _sync_resources(root, work_root)
 
@@ -336,6 +400,12 @@ def main() -> int:
     shutil.copy2(release_apk, apk_path)
     apk_size = apk_path.stat().st_size
     print(f"[run_package_android] APK 输出：{apk_path}，大小 {apk_size} 字节", flush=True)
+    try:
+        _publish_artifact(root, apk_path, timestamp, build_number)
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+        print(f"[run_package_android] 发布下载站失败：{error}", file=sys.stderr)
+        _report("失败：Android 包已生成，但发布下载站失败")
+        return 1
     _report("成功：Android 打包")
     return 0
 

@@ -13,6 +13,8 @@ import argparse
 import base64
 import http.cookiejar
 import json
+import os
+import shlex
 import sys
 import urllib.error
 import urllib.parse
@@ -21,10 +23,15 @@ from xml.sax.saxutils import escape
 
 BASE_URL = "http://127.0.0.1:8080"
 TEMPLATE_REPO = "https://github.com/xieliujian/spacetime_game_template.git"
-DEFAULT_PYTHON = "C:/Users/xieliujian/AppData/Local/Programs/Python/Python310/python.exe"
+DEFAULT_PYTHON = (
+    "C:/Users/xieliujian/AppData/Local/Programs/Python/Python310/python.exe"
+    if os.name == "nt"
+    else sys.executable
+)
 ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_res.py"
 WINDOWS_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_package_win.py"
 ANDROID_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_package_android.py"
+IOS_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_package_ios.py"
 AUDIO_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_audio.py"
 
 PRESETS = {
@@ -99,6 +106,44 @@ PRESETS = {
         "kind": "android",
         "platform": "android",
     },
+    "ios_config": {
+        "job": "spacetime_template_iOS_Res_Config",
+        "description": "iOS 配置打包：勾选 BUILD_CONFIG 后打配表并提交 iOS 资源仓库。",
+        "parameter": ("BUILD_CONFIG", "打包配表"),
+        "artifacts": "BuildRes_ios/config/**",
+        "platform": "ios",
+    },
+    "ios_shader": {
+        "job": "spacetime_template_iOS_Res_Shader",
+        "description": "iOS Shader 打包：切到 iOS 目标编译 Shader 变体并提交 iOS 资源仓库。",
+        "parameter": ("BUILD_SHADER", "打包 Shader"),
+        "artifacts": "BuildRes_ios/depend/**, BuildRes_ios/*.txt, log/**",
+        "platform": "ios",
+    },
+    "ios_ui": {
+        "job": "spacetime_template_iOS_Res_UI",
+        "description": "iOS UI 打包：切到 iOS 目标打 UI bundle 并提交 iOS 资源仓库。",
+        "parameter": ("BUILD_UI", "打包 UI"),
+        "artifacts": "BuildRes_ios/ui/**, log/**",
+        "platform": "ios",
+    },
+    "ios_audio": {
+        "job": "spacetime_template_iOS_Res_Audio",
+        "description": "iOS 音效打包：把移动平台 FMOD 银行同步到 iOS 资源仓库。",
+        "parameter": ("BUILD_AUDIO", "打包音效"),
+        "artifacts": "BuildRes_ios/audio/**, log/**",
+        "kind": "audio",
+        "platform": "ios",
+    },
+    "ios_pkg": {
+        "job": "spacetime_template_iOS_Pkg",
+        "description": "iOS 包：在 macOS 节点导出 Xcode 工程并生成 IPA，自动发布到本机下载站。",
+        "parameter": ("BUILD_IOS", "打 iOS 包"),
+        "has_debug_parameter": True,
+        "artifacts": "out/ios/**/*.ipa, out/ios/**/*.zip, log/**",
+        "kind": "ios",
+        "platform": "ios",
+    },
 }
 
 DESCRIPTION_PUBLISHERS = """    <hudson.plugins.descriptionsetter.DescriptionSetterPublisher>
@@ -132,6 +177,19 @@ VIEWS = {
         "spacetime_template_Windows_Res_UI",
         "spacetime_template_Windows_Pkg",
     ),
+    "iOS": (
+        "spacetime_template_iOS_Res_Audio",
+        "spacetime_template_iOS_Res_Config",
+        "spacetime_template_iOS_Res_Shader",
+        "spacetime_template_iOS_Res_UI",
+        "spacetime_template_iOS_Pkg",
+    ),
+}
+
+VIEW_PLATFORMS = {
+    "Windows": "windows",
+    "Android": "android",
+    "iOS": "ios",
 }
 
 VIEW_COLUMNS = (
@@ -173,17 +231,37 @@ SUBMODULE_COMMAND = (
     "git -C src -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --force --recursive "
     "client/spacetime_unity_tools client/spacetime_unity_packages"
 )
+POSIX_SUBMODULE_COMMAND = (
+    "git -C src submodule update --init --force --recursive "
+    "client/spacetime_unity_tools client/spacetime_unity_packages"
+)
 
 ENTRY_SCRIPTS = {
     "resource": ENTRY_SCRIPT,
     "audio": AUDIO_ENTRY_SCRIPT,
     "windows": WINDOWS_ENTRY_SCRIPT,
     "android": ANDROID_ENTRY_SCRIPT,
+    "ios": IOS_ENTRY_SCRIPT,
 }
 
 
-def build_command(python: str, kind: str = "resource", platform: str = "windows") -> str:
+def build_command(
+    python: str,
+    kind: str = "resource",
+    platform: str = "windows",
+    runner: str = "windows",
+) -> str:
     """生成构建步骤命令：更新子模块后执行对应打包入口。"""
+    entry_script = ENTRY_SCRIPTS[kind]
+    if runner == "posix":
+        posix_lines: list[str] = []
+        if platform != "windows":
+            posix_lines.append("export RES_PLATFORM=" + shlex.quote(platform))
+        posix_lines.append("export PYTHONUTF8=1")
+        posix_lines.append(POSIX_SUBMODULE_COMMAND)
+        posix_lines.append(shlex.quote(python) + " " + entry_script)
+        return "\n".join(posix_lines) + "\n"
+
     lines = [
         "chcp 65001 >nul",
         'set "PYTHON_EXE=' + python + '"',
@@ -193,9 +271,36 @@ def build_command(python: str, kind: str = "resource", platform: str = "windows"
         lines.append('set "RES_PLATFORM=' + platform + '"')
 
     lines.append(SUBMODULE_COMMAND)
-    entry_script = ENTRY_SCRIPTS[kind]
     lines.append('"%PYTHON_EXE%" ' + entry_script)
     return (chr(13) + chr(10)).join(lines) + chr(13) + chr(10)
+
+
+def resolve_runner(preset: dict[str, object], requested_runner: str = "auto") -> str:
+    """按显式参数和平台选择 Windows 批处理或 POSIX Shell。"""
+    is_explicit = requested_runner != "auto"
+    if is_explicit:
+        return requested_runner
+
+    platform = str(preset.get("platform", "windows"))
+    if platform == "windows":
+        return "windows"
+    if platform == "ios":
+        return "posix"
+    # Android 在 Windows 控制器使用批处理，在 macOS/Linux 控制器使用 Shell。
+    if os.name == "nt":
+        return "windows"
+    return "posix"
+
+
+def select_presets(platform: str = "all") -> list[str]:
+    """按平台过滤任务预设，all 返回全部任务。"""
+    if platform == "all":
+        return list(PRESETS)
+    return [
+        name
+        for name, preset in PRESETS.items()
+        if str(preset.get("platform", "windows")) == platform
+    ]
 
 
 def build_boolean_parameter_xml(name: str, description: str, default_value: bool = True) -> str:
@@ -221,11 +326,35 @@ def build_parameter_definitions(preset: dict[str, object]) -> str:
     return parameter_definitions
 
 
-def build_job_xml(preset: dict[str, object], python: str) -> str:
+def build_job_xml(
+    preset: dict[str, object],
+    python: str,
+    runner: str = "auto",
+    ios_node: str = "macos",
+    template_repo: str = TEMPLATE_REPO,
+) -> str:
     """生成单个 Freestyle 任务的 config.xml。"""
     parameter_definitions = build_parameter_definitions(preset)
     build_kind = preset.get("kind", "resource")
     build_platform = preset.get("platform", "windows")
+    build_runner = resolve_runner(preset, runner)
+    uses_macos_agent = build_platform == "ios"
+    assigned_node_xml = ""
+    can_roam = "true"
+    if uses_macos_agent:
+        assigned_node_xml = f"  <assignedNode>{escape(ios_node)}</assignedNode>\n"
+        can_roam = "false"
+
+    command = build_command(python, build_kind, str(build_platform), build_runner)
+    if build_runner == "posix":
+        builder_xml = f"""    <hudson.tasks.Shell>
+      <command>{escape(command)}</command>
+    </hudson.tasks.Shell>"""
+    else:
+        builder_xml = f"""    <hudson.tasks.BatchFile>
+      <command>{escape(command)}</command>
+      <configuredLocalRules/>
+    </hudson.tasks.BatchFile>"""
     return f"""<?xml version='1.1' encoding='UTF-8'?>
 <project>
   <description>{escape(preset["description"])}</description>
@@ -241,7 +370,7 @@ def build_job_xml(preset: dict[str, object], python: str) -> str:
     <configVersion>2</configVersion>
     <userRemoteConfigs>
       <hudson.plugins.git.UserRemoteConfig>
-        <url>{escape(TEMPLATE_REPO)}</url>
+        <url>{escape(template_repo)}</url>
       </hudson.plugins.git.UserRemoteConfig>
     </userRemoteConfigs>
     <branches>
@@ -264,17 +393,14 @@ def build_job_xml(preset: dict[str, object], python: str) -> str:
       </extension>
     </extensions>
   </scm>
-  <canRoam>true</canRoam>
+{assigned_node_xml}  <canRoam>{can_roam}</canRoam>
   <disabled>false</disabled>
   <blockBuildWhenDownstreamBuilding>false</blockBuildWhenDownstreamBuilding>
   <blockBuildWhenUpstreamBuilding>false</blockBuildWhenUpstreamBuilding>
   <triggers/>
   <concurrentBuild>false</concurrentBuild>
   <builders>
-    <hudson.tasks.BatchFile>
-      <command>{escape(build_command(python, build_kind, build_platform))}</command>
-      <configuredLocalRules/>
-    </hudson.tasks.BatchFile>
+{builder_xml}
   </builders>
   <publishers>
     <hudson.tasks.ArtifactArchiver>
@@ -299,11 +425,20 @@ def _csrf_headers(base: str, user: str, token: str) -> dict[str, str]:
     return {payload["crumbRequestField"]: payload["crumb"]}
 
 
-def apply_job(base: str, preset: dict[str, object], python: str, user: str, token: str) -> str:
+def apply_job(
+    base: str,
+    preset: dict[str, object],
+    python: str,
+    user: str,
+    token: str,
+    runner: str = "auto",
+    ios_node: str = "macos",
+    template_repo: str = TEMPLATE_REPO,
+) -> str:
     """写入任务配置，更新失败时先删后建。"""
     job = preset["job"]
     headers = _csrf_headers(base, user, token)
-    xml = build_job_xml(preset, python).encode("utf-8")
+    xml = build_job_xml(preset, python, runner, ios_node, template_repo).encode("utf-8")
     post_headers = {**headers, "Content-Type": "application/xml; charset=UTF-8"}
     config_url = f"{base}/job/{urllib.parse.quote(job)}/config.xml"
 
@@ -404,9 +539,11 @@ def apply_view(base: str, name: str, job_names: tuple[str, ...], user: str, toke
     return "已创建"
 
 
-def apply_views(base: str, user: str, token: str) -> int:
+def apply_views(base: str, user: str, token: str, platform: str = "all") -> int:
     """按平台创建或更新视图标签页。"""
     for name in VIEWS:
+        if platform != "all" and VIEW_PLATFORMS.get(name) != platform:
+            continue
         job_names = VIEWS[name]
         try:
             state = apply_view(base, name, job_names, user, token)
@@ -422,32 +559,66 @@ def main(argv: list[str] | None = None) -> int:
     """命令行入口。"""
     parser = argparse.ArgumentParser(description="一键创建或更新 Jenkins 资源打包任务")
     parser.add_argument("--preset", choices=[*PRESETS, "all"], default="all", help="任务预设")
+    parser.add_argument(
+        "--platform",
+        choices=["all", "windows", "android", "ios"],
+        default="all",
+        help="只部署指定平台的任务和视图",
+    )
+    parser.add_argument(
+        "--runner",
+        choices=["auto", "windows", "posix"],
+        default="auto",
+        help="构建步骤外壳：auto 按平台与当前系统选择",
+    )
+    parser.add_argument("--ios-node", default="macos", help="iOS 任务锁定的 macOS 节点标签")
+    parser.add_argument("--template-repo", default=TEMPLATE_REPO, help="Jenkins 源码管理里的模板仓库地址")
     parser.add_argument("--url", default=BASE_URL, help="Jenkins 地址")
     parser.add_argument("--python", default=DEFAULT_PYTHON, help="构建步骤使用的 Python 路径")
     parser.add_argument("--user", default="", help="Jenkins 用户名，关闭安全校验时留空")
     parser.add_argument("--token", default="", help="Jenkins API Token，关闭安全校验时留空")
-    parser.add_argument("--views-only", action="store_true", help="只创建或更新 Android/Windows 视图标签页")
+    parser.add_argument("--views-only", action="store_true", help="只创建或更新当前筛选平台的视图标签页")
     args = parser.parse_args(argv)
 
     base = args.url.rstrip("/")
     if args.views_only:
-        view_result = apply_views(base, args.user, args.token)
+        view_result = apply_views(base, args.user, args.token, args.platform)
         if view_result != 0:
             return view_result
         print(f"[job_setup] 完成：{base}")
         return 0
 
-    names = list(PRESETS) if args.preset == "all" else [args.preset]
+    if args.preset == "all":
+        names = select_presets(args.platform)
+    else:
+        names = [args.preset]
+        preset_platform = str(PRESETS[args.preset].get("platform", "windows"))
+        if args.platform != "all" and preset_platform != args.platform:
+            print(
+                f"[job_setup] 预设 {args.preset} 属于 {preset_platform}，与 --platform {args.platform} 不一致",
+                file=sys.stderr,
+            )
+            return 1
+
     for name in names:
         preset = PRESETS[name]
         try:
-            state = apply_job(base, preset, args.python, args.user, args.token)
+            state = apply_job(
+                base,
+                preset,
+                args.python,
+                args.user,
+                args.token,
+                args.runner,
+                args.ios_node,
+                args.template_repo,
+            )
         except urllib.error.HTTPError as error:
             print(f"[job_setup] {preset['job']} 失败：HTTP {error.code}", file=sys.stderr)
             return 1
         print(f"[job_setup] {preset['job']} {state}")
 
-    view_result = apply_views(base, args.user, args.token)
+    view_result = apply_views(base, args.user, args.token, args.platform)
     if view_result != 0:
         return view_result
 
