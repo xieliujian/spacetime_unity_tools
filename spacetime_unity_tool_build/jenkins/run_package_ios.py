@@ -211,21 +211,23 @@ def _build_unsigned_ipa(
     xcode_log: Path,
 ) -> None:
     """使用禁用签名的 xcodebuild build 生成 .app，再封装成未签名 IPA。"""
-    scheme = xcodeproj.stem
-    derived_data = out_dir / "derived"
+    target_name = xcodeproj.stem
+    build_root = out_dir / "build"
+    products_dir = build_root / f"{configuration}-iphoneos"
+    obj_dir = out_dir / "build_intermediates"
     _run(
         [
             str(xcodebuild_exe),
             "-project",
             str(xcodeproj),
-            "-scheme",
-            scheme,
+            "-target",
+            target_name,
             "-configuration",
             configuration,
             "-sdk",
             "iphoneos",
-            "-derivedDataPath",
-            str(derived_data),
+            f"SYMROOT={build_root}",
+            f"OBJROOT={obj_dir}",
             "CODE_SIGNING_ALLOWED=NO",
             "CODE_SIGNING_REQUIRED=NO",
             "CODE_SIGN_IDENTITY=",
@@ -234,10 +236,9 @@ def _build_unsigned_ipa(
         project_dir,
         log_path=xcode_log,
     )
-    products_dir = derived_data / "Build" / "Products" / f"{configuration}-iphoneos"
-    app_path = products_dir / f"{scheme}.app"
+    app_path = products_dir / f"{target_name}.app"
     if not app_path.is_dir():
-        app_candidates = sorted(path for path in derived_data.rglob("*.app") if path.is_dir())
+        app_candidates = sorted(path for path in build_root.rglob("*.app") if path.is_dir())
         if not app_candidates:
             raise RuntimeError(f"xcodebuild 未生成 .app：{products_dir}")
         app_path = app_candidates[0]
@@ -280,19 +281,19 @@ def _build_signed_ipa(
     profile = os.environ.get("IOS_PROVISIONING_PROFILE_SPECIFIER", "").strip()
     identity = os.environ.get("IOS_CODE_SIGN_IDENTITY", "").strip()
     bundle_identifier = os.environ.get("IOS_BUNDLE_IDENTIFIER", "").strip() or _read_bundle_identifier(config_path)
-    scheme = xcodeproj.stem
-    archive_path = out_dir / f"{scheme}.xcarchive"
+    target_name = xcodeproj.stem
+    archive_path = out_dir / f"{target_name}.xcarchive"
 
     archive_command = [
         str(xcodebuild_exe),
         "-project",
         str(xcodeproj),
-        "-scheme",
-        scheme,
+        "-target",
+        target_name,
         "-configuration",
         configuration,
-        "-destination",
-        "generic/platform=iOS",
+        "-sdk",
+        "iphoneos",
         "-archivePath",
         str(archive_path),
         f"DEVELOPMENT_TEAM={team_id}",
