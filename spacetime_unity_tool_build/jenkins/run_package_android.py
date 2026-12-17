@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -54,6 +55,10 @@ DEFAULT_SDK_CHANNEL = "SDKBase"
 DOWNLOAD_PUBLISHER = MODULE_DIR / "download" / "publish.rb"
 DEFAULT_DOWNLOAD_ROOT = "/Users/xieliujian/package-downloads"
 DEFAULT_DOWNLOAD_MAX_VERSIONS = "10"
+GRADLE_MIRROR_MARKER = "// SP_GRADLE_MIRROR"
+GRADLE_MIRROR_PLUGIN = "https://maven.aliyun.com/repository/gradle-plugin"
+GRADLE_MIRROR_GOOGLE = "https://maven.aliyun.com/repository/google"
+GRADLE_MIRROR_PUBLIC = "https://maven.aliyun.com/repository/public"
 
 
 def _find_template_root(start: Path) -> Path | None:
@@ -242,6 +247,52 @@ def _publish_artifact(
     )
 
 
+def _configure_gradle_mirrors(project_dir: Path) -> None:
+    """在 Unity 导出的临时设置中把阿里云 Maven 镜像插到官方源之前，官方源仍作为回退。"""
+    disabled_value = os.environ.get("GRADLE_CN_MIRROR_DISABLED", "").strip().lower()
+    forced_value = os.environ.get("GRADLE_CN_MIRROR", "").strip().lower()
+    is_disabled = disabled_value in TRUE_VALUES
+    is_enabled = forced_value in TRUE_VALUES or (sys.platform == "darwin" and not is_disabled)
+    if not is_enabled:
+        return
+
+    settings_path = project_dir / "settings.gradle"
+    is_settings_missing = not settings_path.is_file()
+    if is_settings_missing:
+        return
+    content = settings_path.read_text(encoding="utf-8")
+    has_marker = GRADLE_MIRROR_MARKER in content
+    if has_marker:
+        return
+
+    def _replace_google(match: re.Match[str]) -> str:
+        """在每个 google() 前插入 Google 与公共库的阿里云镜像。"""
+        indent = match.group(1)
+        lines = [
+            indent + GRADLE_MIRROR_MARKER,
+            indent + 'maven { url = uri("' + GRADLE_MIRROR_GOOGLE + '") }',
+            indent + 'maven { url = uri("' + GRADLE_MIRROR_PUBLIC + '") }',
+            indent + "google()",
+        ]
+        return "\n".join(lines)
+
+    def _replace_plugin_portal(match: re.Match[str]) -> str:
+        """在 Gradle 插件门户前插入阿里云插件镜像。"""
+        indent = match.group(1)
+        lines = [
+            indent + 'maven { url = uri("' + GRADLE_MIRROR_PLUGIN + '") }',
+            indent + "gradlePluginPortal()",
+        ]
+        return "\n".join(lines)
+
+    content = re.sub(r"(?m)^(\s*)google\(\)\s*$", _replace_google, content)
+    content = re.sub(
+        r"(?m)^(\s*)gradlePluginPortal\(\)\s*$", _replace_plugin_portal, content
+    )
+    settings_path.write_text(content, encoding="utf-8", newline="\n")
+    print("[run_package_android] Gradle 已启用阿里云 Maven 镜像", flush=True)
+
+
 def _read_sdk_channel(config_path: Path) -> str:
     """读取 SDK_CHANNEL、BuildConfig.json 的 sdkChannel，缺省使用 SDKBase。"""
     env_channel = os.environ.get("SDK_CHANNEL", "").strip()
@@ -367,6 +418,7 @@ def main() -> int:
             _run(unity_command, root)
 
         _inject_sdk(root, project_dir, config_path)
+        _configure_gradle_mirrors(project_dir)
 
         gradle_command = _resolve_gradle_command(project_dir)
         is_gradle_missing = not gradle_command
