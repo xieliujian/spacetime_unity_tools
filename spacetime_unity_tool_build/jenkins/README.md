@@ -31,6 +31,9 @@
 | run_package_android.py | 导出 Android Gradle 工程，用 gradle assembleRelease 出 APK，只在 Jenkins 归档 |
 | job_setup.py | 写入任务的源码管理、参数、构建命令、归档路径和构建描述规则 |
 | setup_jenkins.bat | 双击入口，调用 job_setup.py --preset all |
+| download/server.rb | 本机局域网构建包下载站，提供 Android/iOS 时间版本目录与 Range 下载 |
+| download/publish.rb | 发布 APK/IPA 到下载站时间目录并执行版本保留清理 |
+| download/install_download_server_macos.sh | 在 macOS 用户目录安装下载站 LaunchAgent |
 
 ## 平台配置
 
@@ -80,4 +83,42 @@ Jenkins 上每次 Shader 打包会先清空 Library/ShaderCache，强制重新�
 - 构建描述依赖 Jenkins 插件 description-setter。
 - 本机 Jenkins 由 D:\jenkins\start-jenkins.bat 直接拉起，页面的 restart 接口不可用；重启用 POST /exit，再以 -UseNewEnvironment 启动，避免继承调用方终端的 GIT_CONFIG_* 变量。
 - 任务重建时如果更新接口返回 500，脚本会自动删除旧任务再建。
+
+## 构建包下载站
+
+下载站在 macOS 上使用系统自带的 Ruby 运行，不依赖额外服务或数据库。默认监听 `0.0.0.0:8081`，
+与 Jenkins 的 `8080` 分开；局域网设备可直接打开 `http://<本机局域网 IP>:8081/`，不需要登录。
+
+安装为用户级自启服务：
+
+    bash jenkins/download/install_download_server_macos.sh
+
+服务以 `com.spacetime.package-download-server` LaunchAgent 注册，`RunAtLoad` 和 `KeepAlive`
+均为开启状态。macOS 已开启用户自动登录时，机器重启后会随登录自动拉起下载站。
+
+目录结构按平台和本地时间生成，例如：
+
+    package-downloads/
+      android/
+        2026_12_17_231530/
+          game_2026_12_17_231530.apk
+          manifest.json
+      ios/
+        2026_12_17_231530/
+          game_2026_12_17_231530.ipa
+          manifest.json
+
+每个平台只保留最新的 10 个时间目录，发布新包或服务启动、定时巡检时会清理旧版本。
+文件名和目录名均带秒级时间，清单记录构建号、大小、SHA256 和原始文件名。
+
+手动发布构建包：
+
+    ruby jenkins/download/publish.rb \
+      --platform android \
+      --source out/android/game_2026_12_17_231530.apk \
+      --root /Users/xieliujian/package-downloads \
+      --max-versions 10
+
+下载站提供 `/healthz` 健康检查、`/api/versions.json` 版本接口、平台列表页和单版本详情页。
+大文件下载支持单段 HTTP `Range` 断点续传；服务只读暴露生成的包与清单，不提供上传入口。
 
