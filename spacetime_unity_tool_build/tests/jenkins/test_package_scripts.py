@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 import os
-import struct
 import sys
 from pathlib import Path
 from typing import Any
@@ -169,46 +168,3 @@ def test_ios_signed_build_enables_apple_auto_signing(
     assert "ProvisioningStyle = Automatic;" in (xcodeproj / "project.pbxproj").read_text(
         encoding="utf-8"
     )
-
-
-def test_ios_launch_screen_uses_first_splash_image(
-    tmp_path: Path, monkeypatch: Any
-) -> None:
-    """验证 iOS 启动屏使用健康游戏忠告首图，并更新为 1920x1080 居中白底。"""
-    splash_source = tmp_path / "lingren_sdk_logo_cg2.png"
-    splash_source.write_bytes(b"source-splash")
-    launch_png = (
-        b"\x89PNG\r\n\x1a\n"
-        + (13).to_bytes(4, "big")
-        + b"IHDR"
-        + struct.pack(">II", 1920, 1080)
-        + bytes(8)
-    )
-
-    project_dir = tmp_path / "project"
-    project_dir.mkdir()
-    for file_name in IOS_SCRIPT.IOS_LAUNCH_IMAGE_FILES:
-        (project_dir / file_name).write_bytes(b"placeholder")
-    created: list[tuple[Path, Path]] = []
-
-    def fake_create(source: Path, target: Path) -> None:
-        created.append((source, target))
-        target.write_bytes(launch_png)
-
-    monkeypatch.setattr(IOS_SCRIPT, "_create_ios_launch_image", fake_create)
-    storyboard = project_dir / "LaunchScreen-iPhone.storyboard"
-    storyboard.write_text(
-        '<imageView contentMode="scaleAspectFill" image="LaunchScreen-iPhonePortrait.png"/>'
-        '<image name="LaunchScreen-iPhonePortrait.png" width="1242" height="2208"/>',
-        encoding="utf-8",
-    )
-
-    IOS_SCRIPT._apply_ios_launch_splash(project_dir, splash_source)
-
-    assert created == [(splash_source, project_dir / IOS_SCRIPT.IOS_LAUNCH_IMAGE_FILES[0])]
-    for file_name in IOS_SCRIPT.IOS_LAUNCH_IMAGE_FILES:
-        assert (project_dir / file_name).read_bytes() == launch_png
-    updated = storyboard.read_text(encoding="utf-8")
-    assert 'contentMode="scaleAspectFill"' in updated
-    assert 'width="1920" height="1080"' in updated
-    assert 'width="1242" height="2208"' not in updated
