@@ -18,8 +18,10 @@ import json
 import os
 import plistlib
 import shutil
+import struct
 import subprocess
 import sys
+import zlib
 from datetime import datetime
 from pathlib import Path
 
@@ -53,6 +55,7 @@ DEFAULT_DOWNLOAD_MAX_VERSIONS = "10"
 IOS_LAUNCH_BACKGROUND_COLOR = "LaunchBackground"
 IOS_LAUNCH_INFO_PLIST = "Info.plist"
 IOS_LAUNCH_ASSET_CATALOG_RELATIVE = "Unity-iPhone/Images.xcassets"
+IOS_LEGACY_LAUNCH_IMAGE_PATTERN = "LaunchScreen-*.png"
 LOG_SUFFIX = "_ios.log"
 LOG_TAIL_LINES = 40
 TRUE_VALUES = {"1", "true", "yes", "on"}
@@ -257,6 +260,38 @@ def _apply_ios_launch_screen_background(project_dir: Path, build_version: str) -
         json.dumps(contents, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
         newline="\n",
+    )
+
+    # Unity 同时导出 LaunchScreen-iPhone/iPad.storyboard 和 1x1 深色占位 PNG。
+    # iOS 26 真机仍可能先展示这份旧 storyboard，导致白色 UILaunchScreen 前黑屏约 1 秒。
+    # 将这些 PNG 统一覆盖为纯白，即使系统回退到旧 storyboard，画面也保持纯白。
+    white_png = _build_solid_png_bytes(1, 1, (255, 255, 255, 255))
+    legacy_images = sorted(project_dir.glob(IOS_LEGACY_LAUNCH_IMAGE_PATTERN))
+    for image_path in legacy_images:
+        image_path.write_bytes(white_png)
+    if legacy_images:
+        print(
+            "[run_package_ios] 已覆盖旧启动占位 PNG 为纯白："
+            + ", ".join(path.name for path in legacy_images),
+            flush=True,
+        )
+
+
+def _build_solid_png_bytes(width: int, height: int, rgba: tuple[int, int, int, int]) -> bytes:
+    """生成单色 RGBA PNG，供覆盖 Unity 旧启动占位图使用，不依赖第三方图像库。"""
+    row = bytes(rgba) * width
+    raw_scanlines = b"".join(b"\x00" + row for _ in range(height))
+
+    def _chunk(chunk_type: bytes, data: bytes) -> bytes:
+        checksum = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", checksum)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", header)
+        + _chunk(b"IDAT", zlib.compress(raw_scanlines, level=9))
+        + _chunk(b"IEND", b"")
     )
 
 

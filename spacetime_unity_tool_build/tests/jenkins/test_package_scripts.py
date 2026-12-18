@@ -91,6 +91,13 @@ def test_ios_launch_screen_uses_white_background_only(tmp_path: Path) -> None:
             info_file,
         )
     (project_dir / IOS_SCRIPT.IOS_LAUNCH_ASSET_CATALOG_RELATIVE).mkdir(parents=True)
+    legacy_image_names = (
+        "LaunchScreen-iPhonePortrait.png",
+        "LaunchScreen-iPhoneLandscape.png",
+        "LaunchScreen-iPad.png",
+    )
+    for image_name in legacy_image_names:
+        (project_dir / image_name).write_bytes(b"unity-dark-launch-image")
 
     IOS_SCRIPT._apply_ios_launch_screen_background(project_dir, "20")
 
@@ -114,6 +121,10 @@ def test_ios_launch_screen_uses_white_background_only(tmp_path: Path) -> None:
         == {"red": "1.000", "green": "1.000", "blue": "1.000", "alpha": "1.000"}
         for color in colorset["colors"]
     )
+    expected_white_png = IOS_SCRIPT._build_solid_png_bytes(1, 1, (255, 255, 255, 255))
+    assert expected_white_png.startswith(b"\x89PNG\r\n\x1a\n")
+    for image_name in legacy_image_names:
+        assert (project_dir / image_name).read_bytes() == expected_white_png
 
 
 def test_download_publisher_points_to_shared_ruby_tool() -> None:
