@@ -98,14 +98,49 @@ def test_ios_launch_screen_uses_white_background_only(tmp_path: Path) -> None:
     )
     for image_name in legacy_image_names:
         (project_dir / image_name).write_bytes(b"unity-dark-launch-image")
+    xcodeproj = project_dir / "Unity-iPhone.xcodeproj"
+    xcodeproj.mkdir()
+    pbxproj_path = xcodeproj / "project.pbxproj"
+    pbxproj_path.write_text(
+        """// !$*UTF8*$!
+{
+/* Begin PBXBuildFile section */
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		29B97314FDCFA39411CA2CEA /* CustomTemplate */ = {
+			isa = PBXGroup;
+			children = (
+				1E24B93E9D27D99850693BAF /* LaunchScreen-iPhoneLandscape.png */,
+			);
+		};
+/* End PBXGroup section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1D60588D0D05DD3D006BFB54 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+				415674EFD2EC187355BC05B1 /* LaunchScreen-iPhoneLandscape.png in Resources */,
+			);
+		};
+/* End PBXResourcesBuildPhase section */
+}
+""",
+        encoding="utf-8",
+    )
 
     IOS_SCRIPT._apply_ios_launch_screen_background(project_dir, "20")
 
     with (project_dir / "Info.plist").open("rb") as info_file:
         info = plistlib.load(info_file)
     assert not any(key.startswith("UILaunchStoryboardName") for key in info)
-    assert info["UILaunchScreen"] == {"UIColorName": "LaunchBackground"}
-    assert "UIImageName" not in info["UILaunchScreen"]
+    assert info["UILaunchScreen"] == {
+        "UIColorName": "LaunchBackground",
+        "UIImageName": "LaunchWhite",
+    }
     assert info["CFBundleVersion"] == "20"
 
     colorset_path = (
@@ -125,6 +160,17 @@ def test_ios_launch_screen_uses_white_background_only(tmp_path: Path) -> None:
     assert expected_white_png.startswith(b"\x89PNG\r\n\x1a\n")
     for image_name in legacy_image_names:
         assert (project_dir / image_name).read_bytes() == expected_white_png
+    loose_white_png = IOS_SCRIPT._build_solid_png_bytes(
+        IOS_SCRIPT.IOS_LAUNCH_WHITE_IMAGE_SIZE,
+        IOS_SCRIPT.IOS_LAUNCH_WHITE_IMAGE_SIZE,
+        (255, 255, 255, 255),
+    )
+    assert (project_dir / "LaunchWhite.png").read_bytes() == loose_white_png
+    pbxproj = pbxproj_path.read_text(encoding="utf-8")
+    assert "LaunchWhite.png in Resources */ = {isa = PBXBuildFile" in pbxproj
+    assert "lastKnownFileType = image.png; path = LaunchWhite.png" in pbxproj
+    assert "/* LaunchWhite.png */," in pbxproj
+    assert "/* LaunchWhite.png in Resources */," in pbxproj
 
 
 def test_download_publisher_points_to_shared_ruby_tool() -> None:

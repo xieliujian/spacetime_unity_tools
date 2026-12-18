@@ -14,9 +14,11 @@ archive 与 exportArchive。最终 IPA 带时间戳发布到本机下载站，�
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import plistlib
+import re
 import shutil
 import struct
 import subprocess
@@ -53,6 +55,9 @@ DOWNLOAD_PUBLISHER = MODULE_DIR / "download" / "publish.rb"
 DEFAULT_DOWNLOAD_ROOT = "/Users/xieliujian/package-downloads"
 DEFAULT_DOWNLOAD_MAX_VERSIONS = "10"
 IOS_LAUNCH_BACKGROUND_COLOR = "LaunchBackground"
+IOS_LAUNCH_WHITE_IMAGE_NAME = "LaunchWhite"
+IOS_LAUNCH_WHITE_IMAGE_FILE = "LaunchWhite.png"
+IOS_LAUNCH_WHITE_IMAGE_SIZE = 2048
 IOS_LAUNCH_INFO_PLIST = "Info.plist"
 IOS_LAUNCH_ASSET_CATALOG_RELATIVE = "Unity-iPhone/Images.xcassets"
 IOS_LEGACY_LAUNCH_IMAGE_PATTERN = "LaunchScreen-*.png"
@@ -223,7 +228,12 @@ def _apply_ios_launch_screen_background(project_dir: Path, build_version: str) -
         if is_storyboard_key:
             del info[key]
 
-    info["UILaunchScreen"] = {"UIColorName": IOS_LAUNCH_BACKGROUND_COLOR}
+    # iOS 26.5 真机最小原生探针验证：只配置 UIColorName 时，系统启动屏会在原生初始化前持续黑屏。
+    # 同时配置 UIImageName 并引用包根目录的松散 LaunchWhite.png 后，同一探针的启动屏全程纯白。
+    info["UILaunchScreen"] = {
+        "UIColorName": IOS_LAUNCH_BACKGROUND_COLOR,
+        "UIImageName": IOS_LAUNCH_WHITE_IMAGE_NAME,
+    }
     info["CFBundleVersion"] = build_version
     with info_path.open("wb") as info_file:
         plistlib.dump(info, info_file, sort_keys=False)
@@ -262,9 +272,9 @@ def _apply_ios_launch_screen_background(project_dir: Path, build_version: str) -
         newline="\n",
     )
 
-    # Unity 同时导出 LaunchScreen-iPhone/iPad.storyboard 和 1x1 深色占位 PNG。
-    # iOS 26 真机仍可能先展示这份旧 storyboard，导致白色 UILaunchScreen 前黑屏约 1 秒。
-    # 将这些 PNG 统一覆盖为纯白，即使系统回退到旧 storyboard，画面也保持纯白。
+    # Unity 导出的 LaunchScreen-iPhone/iPad.storyboard 引用三张 1x1 占位 PNG。
+    # 这些 PNG 原像素实测为 RGB(35,31,32)，storyboard 使用 scaleAspectFill 会将它们铺成整屏近黑色。
+    # 即使 Info.plist 已删除 UILaunchStoryboardName，也统一覆盖为纯白，封死旧缓存或系统回退路径。
     white_png = _build_solid_png_bytes(1, 1, (255, 255, 255, 255))
     legacy_images = sorted(project_dir.glob(IOS_LEGACY_LAUNCH_IMAGE_PATTERN))
     for image_path in legacy_images:
@@ -275,6 +285,96 @@ def _apply_ios_launch_screen_background(project_dir: Path, build_version: str) -
             + ", ".join(path.name for path in legacy_images),
             flush=True,
         )
+
+    _add_ios_loose_launch_white_image(project_dir)
+
+
+def _add_ios_loose_launch_white_image(project_dir: Path) -> None:
+    """写入并登记包根目录松散白色 PNG，供 UILaunchScreen.UIImageName 引用。
+
+    该文件必须作为松散资源进入 .app 根目录，不能只放进 Images.xcassets：
+    iOS 26 的启动快照生成器会按 UIImageName 直接在包根目录查找它。
+    同时 Xcode 只拷贝 pbxproj 资源构建阶段登记过的文件，因此文件落盘后还要补四项 Xcode 记录。
+    """
+    image_path = project_dir / IOS_LAUNCH_WHITE_IMAGE_FILE
+    # 2048×2048 纯白 @1x 足以完整覆盖所有 iPhone/iPad，压缩后仅约 21 KB。
+    white_png = _build_solid_png_bytes(
+        IOS_LAUNCH_WHITE_IMAGE_SIZE,
+        IOS_LAUNCH_WHITE_IMAGE_SIZE,
+        (255, 255, 255, 255),
+    )
+    image_path.write_bytes(white_png)
+
+    xcodeproj = _find_xcodeproj(project_dir)
+    pbxproj_path = xcodeproj / "project.pbxproj"
+    content = pbxproj_path.read_text(encoding="utf-8")
+    build_comment = f"{IOS_LAUNCH_WHITE_IMAGE_FILE} in Resources"
+    if f"/* {build_comment} */" in content:
+        print("[run_package_ios] Xcode 工程已登记松散启动白图 " + IOS_LAUNCH_WHITE_IMAGE_FILE, flush=True)
+        return
+
+    file_ref_id = hashlib.sha1(b"com.spacetime.LaunchWhite.fileRef").hexdigest()[:24].upper()
+    build_file_id = hashlib.sha1(b"com.spacetime.LaunchWhite.buildFile").hexdigest()[:24].upper()
+
+    # 1) PBXBuildFile：让资源构建阶段有可执行的构建项。
+    build_section_marker = "/* Begin PBXBuildFile section */\n"
+    build_entry = (
+        f"\t\t{build_file_id} /* {build_comment} */ = {{isa = PBXBuildFile; "
+        f"fileRef = {file_ref_id} /* {IOS_LAUNCH_WHITE_IMAGE_FILE} */; }};\n"
+    )
+    if build_section_marker not in content:
+        raise RuntimeError("Xcode 工程缺少 PBXBuildFile 段，无法登记现场启动白图")
+    content = content.replace(build_section_marker, build_section_marker + build_entry, 1)
+
+    # 2) PBXFileReference：把 LaunchWhite.png 指向 Xcode 工程根目录（SOURCE_ROOT）。
+    file_ref_marker = "/* Begin PBXFileReference section */\n"
+    file_ref_entry = (
+        f"\t\t{file_ref_id} /* {IOS_LAUNCH_WHITE_IMAGE_FILE} */ = {{isa = PBXFileReference; "
+        f"lastKnownFileType = image.png; path = {IOS_LAUNCH_WHITE_IMAGE_FILE}; sourceTree = SOURCE_ROOT; }};\n"
+    )
+    if file_ref_marker not in content:
+        raise RuntimeError("Xcode 工程缺少 PBXFileReference 段，无法登记现场启动白图")
+    content = content.replace(file_ref_marker, file_ref_marker + file_ref_entry, 1)
+
+    # 3) PBXGroup：把文件挂到现有 Unity 启动资源分组，便于 Xcode 管理且不会改变相对路径。
+    group_start = content.find("/* Begin PBXGroup section */")
+    group_end = content.find("/* End PBXGroup section */", group_start)
+    if group_start < 0 or group_end < 0:
+        raise RuntimeError("Xcode 工程缺少 PBXGroup 段，无法登记现场启动白图")
+    group_section = content[group_start:group_end]
+    group_match = re.search(
+        r"^(\s*)[0-9A-F]{24} /\* LaunchScreen-iPhoneLandscape\.png \*/,\n",
+        group_section,
+        flags=re.MULTILINE,
+    )
+    if group_match is None:
+        raise RuntimeError("Xcode 工程找不到 Unity 启动资源分组，无法登记现场启动白图")
+    group_insert_at = group_match.end()
+    group_insert = f"{group_match.group(1)}{file_ref_id} /* {IOS_LAUNCH_WHITE_IMAGE_FILE} */,\n"
+    group_section = group_section[:group_insert_at] + group_insert + group_section[group_insert_at:]
+    content = content[:group_start] + group_section + content[group_end:]
+
+    # 4) PBXResourcesBuildPhase：将构建项加入 Unity-iPhone 的 Copy Bundle Resources。
+    resource_start = content.find("/* Begin PBXResourcesBuildPhase section */")
+    resource_end = content.find("/* End PBXResourcesBuildPhase section */", resource_start)
+    if resource_start < 0 or resource_end < 0:
+        raise RuntimeError("Xcode 工程缺少 PBXResourcesBuildPhase 段，无法登记现场启动白图")
+    resource_section = content[resource_start:resource_end]
+    resource_match = re.search(
+        r"^(\s*)[0-9A-F]{24} /\* LaunchScreen-iPhoneLandscape\.png in Resources \*/,\n",
+        resource_section,
+        flags=re.MULTILINE,
+    )
+    if resource_match is None:
+        raise RuntimeError("Xcode 工程找不到 Unity 启动资源构建项，无法登记现场启动白图")
+    resource_insert_at = resource_match.end()
+    resource_insert = f"{resource_match.group(1)}{build_file_id} /* {build_comment} */,\n"
+    resource_section = (
+        resource_section[:resource_insert_at] + resource_insert + resource_section[resource_insert_at:]
+    )
+    content = content[:resource_start] + resource_section + content[resource_end:]
+    pbxproj_path.write_text(content, encoding="utf-8", newline="\n")
+    print("[run_package_ios] 已登记包根目录松散启动白图 " + IOS_LAUNCH_WHITE_IMAGE_FILE, flush=True)
 
 
 def _build_solid_png_bytes(width: int, height: int, rgba: tuple[int, int, int, int]) -> bytes:
