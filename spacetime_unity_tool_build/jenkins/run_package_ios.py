@@ -14,6 +14,7 @@ archive 与 exportArchive。最终 IPA 带时间戳发布到本机下载站，�
 
 from __future__ import annotations
 
+import json
 import os
 import plistlib
 import shutil
@@ -49,6 +50,9 @@ DEFAULT_EXPORT_METHOD = "development"
 DOWNLOAD_PUBLISHER = MODULE_DIR / "download" / "publish.rb"
 DEFAULT_DOWNLOAD_ROOT = "/Users/xieliujian/package-downloads"
 DEFAULT_DOWNLOAD_MAX_VERSIONS = "10"
+IOS_LAUNCH_BACKGROUND_COLOR = "LaunchBackground"
+IOS_LAUNCH_INFO_PLIST = "Info.plist"
+IOS_LAUNCH_ASSET_CATALOG_RELATIVE = "Unity-iPhone/Images.xcassets"
 LOG_SUFFIX = "_ios.log"
 LOG_TAIL_LINES = 40
 TRUE_VALUES = {"1", "true", "yes", "on"}
@@ -196,6 +200,63 @@ def _find_xcodeproj(project_dir: Path) -> Path:
     if recursive_candidates:
         return recursive_candidates[0]
     raise RuntimeError(f"Unity 导出目录中没有找到 .xcodeproj：{project_dir}")
+
+
+def _apply_ios_launch_screen_background(project_dir: Path) -> None:
+    """系统启动屏只显示纯白背景，首张图由原生占位层和游戏 SplashPanel 无缝接管。"""
+    info_path = project_dir / IOS_LAUNCH_INFO_PLIST
+    is_info_exists = info_path.is_file()
+    if not is_info_exists:
+        raise RuntimeError(f"Xcode 工程缺少 Info.plist：{info_path}")
+
+    try:
+        with info_path.open("rb") as info_file:
+            info = plistlib.load(info_file)
+    except (OSError, plistlib.InvalidFileException) as error:
+        raise RuntimeError(f"读取 Xcode Info.plist 失败：{error}") from error
+
+    for key in list(info):
+        is_storyboard_key = key.startswith("UILaunchStoryboardName")
+        if is_storyboard_key:
+            del info[key]
+
+    info["UILaunchScreen"] = {"UIColorName": IOS_LAUNCH_BACKGROUND_COLOR}
+    with info_path.open("wb") as info_file:
+        plistlib.dump(info, info_file, sort_keys=False)
+
+    asset_catalog = project_dir / IOS_LAUNCH_ASSET_CATALOG_RELATIVE
+    is_catalog_exists = asset_catalog.is_dir()
+    if not is_catalog_exists:
+        raise RuntimeError(f"Xcode 工程缺少资源目录：{asset_catalog}")
+
+    white_components = {
+        "red": "1.000",
+        "green": "1.000",
+        "blue": "1.000",
+        "alpha": "1.000",
+    }
+    colorset_dir = asset_catalog / (IOS_LAUNCH_BACKGROUND_COLOR + ".colorset")
+    colorset_dir.mkdir(parents=True, exist_ok=True)
+    contents = {
+        "colors": [
+            {
+                "idiom": "universal",
+                "color": {"color-space": "srgb", "components": white_components},
+            },
+            {
+                "idiom": "universal",
+                "appearances": [{"appearance": "luminosity", "value": "dark"}],
+                "color": {"color-space": "srgb", "components": white_components},
+            },
+        ],
+        "info": {"author": "xcode", "version": 1},
+    }
+    contents_path = colorset_dir / "Contents.json"
+    contents_path.write_text(
+        json.dumps(contents, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
 
 
 def _find_exported_ipa(export_dir: Path) -> Path:
@@ -503,6 +564,7 @@ def main() -> int:
             _run(unity_command, root)
 
         xcodeproj = _find_xcodeproj(project_dir)
+        _apply_ios_launch_screen_background(project_dir)
         is_project_only = _is_enabled("IOS_EXPORT_PROJECT_ONLY", "false")
         if is_project_only:
             archive_base = work_root / OUT_RELATIVE / f"game_{timestamp}_xcode"

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import plistlib
 import sys
 from pathlib import Path
 from typing import Any
@@ -73,6 +75,44 @@ def test_ios_project_discovery_prefers_unity_phone_project(tmp_path: Path) -> No
     expected.mkdir()
 
     assert IOS_SCRIPT._find_xcodeproj(tmp_path) == expected
+
+
+def test_ios_launch_screen_uses_white_background_only(tmp_path: Path) -> None:
+    """验证系统启动屏只配置白色背景，不绘制启动图片。"""
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    with (project_dir / "Info.plist").open("wb") as info_file:
+        plistlib.dump(
+            {
+                "CFBundleIdentifier": "com.spacetime.template",
+                "UILaunchStoryboardName": "LaunchScreen-iPhone",
+                "UILaunchStoryboardName~ipad": "LaunchScreen-iPad",
+            },
+            info_file,
+        )
+    (project_dir / IOS_SCRIPT.IOS_LAUNCH_ASSET_CATALOG_RELATIVE).mkdir(parents=True)
+
+    IOS_SCRIPT._apply_ios_launch_screen_background(project_dir)
+
+    with (project_dir / "Info.plist").open("rb") as info_file:
+        info = plistlib.load(info_file)
+    assert not any(key.startswith("UILaunchStoryboardName") for key in info)
+    assert info["UILaunchScreen"] == {"UIColorName": "LaunchBackground"}
+    assert "UIImageName" not in info["UILaunchScreen"]
+
+    colorset_path = (
+        project_dir
+        / IOS_SCRIPT.IOS_LAUNCH_ASSET_CATALOG_RELATIVE
+        / "LaunchBackground.colorset"
+        / "Contents.json"
+    )
+    colorset = json.loads(colorset_path.read_text(encoding="utf-8"))
+    assert len(colorset["colors"]) == 2
+    assert all(
+        color["color"]["components"]
+        == {"red": "1.000", "green": "1.000", "blue": "1.000", "alpha": "1.000"}
+        for color in colorset["colors"]
+    )
 
 
 def test_download_publisher_points_to_shared_ruby_tool() -> None:
