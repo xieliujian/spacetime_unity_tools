@@ -92,13 +92,14 @@ def test_ios_launch_screen_uses_white_background_only(tmp_path: Path) -> None:
         )
     (project_dir / IOS_SCRIPT.IOS_LAUNCH_ASSET_CATALOG_RELATIVE).mkdir(parents=True)
 
-    IOS_SCRIPT._apply_ios_launch_screen_background(project_dir)
+    IOS_SCRIPT._apply_ios_launch_screen_background(project_dir, "20")
 
     with (project_dir / "Info.plist").open("rb") as info_file:
         info = plistlib.load(info_file)
     assert not any(key.startswith("UILaunchStoryboardName") for key in info)
     assert info["UILaunchScreen"] == {"UIColorName": "LaunchBackground"}
     assert "UIImageName" not in info["UILaunchScreen"]
+    assert info["CFBundleVersion"] == "20"
 
     colorset_path = (
         project_dir

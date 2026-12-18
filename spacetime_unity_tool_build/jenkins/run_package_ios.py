@@ -202,7 +202,7 @@ def _find_xcodeproj(project_dir: Path) -> Path:
     raise RuntimeError(f"Unity 导出目录中没有找到 .xcodeproj：{project_dir}")
 
 
-def _apply_ios_launch_screen_background(project_dir: Path) -> None:
+def _apply_ios_launch_screen_background(project_dir: Path, build_version: str) -> None:
     """系统启动屏只显示纯白背景，首张图由原生占位层和游戏 SplashPanel 无缝接管。"""
     info_path = project_dir / IOS_LAUNCH_INFO_PLIST
     is_info_exists = info_path.is_file()
@@ -221,6 +221,7 @@ def _apply_ios_launch_screen_background(project_dir: Path) -> None:
             del info[key]
 
     info["UILaunchScreen"] = {"UIColorName": IOS_LAUNCH_BACKGROUND_COLOR}
+    info["CFBundleVersion"] = build_version
     with info_path.open("wb") as info_file:
         plistlib.dump(info, info_file, sort_keys=False)
 
@@ -564,7 +565,8 @@ def main() -> int:
             _run(unity_command, root)
 
         xcodeproj = _find_xcodeproj(project_dir)
-        _apply_ios_launch_screen_background(project_dir)
+        bundle_build_version = build_number if build_number.isdigit() else timestamp.replace("_", "")
+        _apply_ios_launch_screen_background(project_dir, bundle_build_version)
         is_project_only = _is_enabled("IOS_EXPORT_PROJECT_ONLY", "false")
         if is_project_only:
             archive_base = work_root / OUT_RELATIVE / f"game_{timestamp}_xcode"
