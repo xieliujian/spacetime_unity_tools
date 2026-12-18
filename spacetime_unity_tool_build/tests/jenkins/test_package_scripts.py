@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import os
-import plistlib
 import struct
 import sys
 from pathlib import Path
@@ -204,17 +202,6 @@ def test_ios_launch_screen_uses_first_splash_image(
         '<image name="LaunchScreen-iPhonePortrait.png" width="1242" height="2208"/>',
         encoding="utf-8",
     )
-    with (project_dir / "Info.plist").open("wb") as info_file:
-        plistlib.dump(
-            {
-                "CFBundleIdentifier": "com.spacetime.template",
-                "UILaunchStoryboardName": "LaunchScreen-iPhone",
-                "UILaunchStoryboardName~iphone": "LaunchScreen-iPhone",
-                "UILaunchStoryboardName~ipad": "LaunchScreen-iPad",
-            },
-            info_file,
-        )
-    (project_dir / IOS_SCRIPT.IOS_LAUNCH_ASSET_CATALOG_RELATIVE).mkdir(parents=True)
 
     IOS_SCRIPT._apply_ios_launch_splash(project_dir, splash_source)
 
@@ -225,22 +212,3 @@ def test_ios_launch_screen_uses_first_splash_image(
     assert 'contentMode="scaleAspectFill"' in updated
     assert 'width="1920" height="1080"' in updated
     assert 'width="1242" height="2208"' not in updated
-    with (project_dir / "Info.plist").open("rb") as info_file:
-        info = plistlib.load(info_file)
-    assert not any(key.startswith("UILaunchStoryboardName") for key in info)
-    assert info["UILaunchScreen"] == {
-        "UIImageName": "LaunchScreen-iPhonePortrait.png",
-        "UIColorName": "LaunchBackground",
-        "UIImageRespectsSafeAreaInsets": False,
-    }
-    colorset_path = (
-        project_dir
-        / IOS_SCRIPT.IOS_LAUNCH_ASSET_CATALOG_RELATIVE
-        / "LaunchBackground.colorset"
-        / "Contents.json"
-    )
-    colorset = json.loads(colorset_path.read_text(encoding="utf-8"))
-    assert len(colorset["colors"]) == 2
-    assert all(
-        color["color"]["components"]["red"] == "1.000" for color in colorset["colors"]
-    )

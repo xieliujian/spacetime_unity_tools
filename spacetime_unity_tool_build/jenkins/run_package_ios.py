@@ -14,7 +14,6 @@ archive 与 exportArchive。最终 IPA 带时间戳发布到本机下载站，�
 
 from __future__ import annotations
 
-import json
 import os
 import plistlib
 import re
@@ -65,9 +64,6 @@ IOS_LAUNCH_STORYBOARDS = (
     "LaunchScreen-iPad.storyboard",
 )
 IOS_LAUNCH_CANVAS_SIZE = (1920, 1080)
-IOS_LAUNCH_BACKGROUND_COLOR_NAME = "LaunchBackground"
-IOS_LAUNCH_INFO_PLIST = "Info.plist"
-IOS_LAUNCH_ASSET_CATALOG_RELATIVE = "Unity-iPhone/Images.xcassets"
 DEFAULT_SIPS_EXE = "/usr/bin/sips"
 LOG_SUFFIX = "_ios.log"
 LOG_TAIL_LINES = 40
@@ -298,74 +294,7 @@ def _apply_ios_launch_splash(project_dir: Path, splash_source: Path) -> None:
         if updated != content:
             storyboard_path.write_text(updated, encoding="utf-8", newline="\n")
 
-    _configure_ios_launch_screen_plist(project_dir, first_launch_image.name)
-    _write_ios_launch_background_color(project_dir)
-
     print("[run_package_ios] iOS 启动屏已使用首张闪屏图：" + str(splash_source), flush=True)
-
-
-def _configure_ios_launch_screen_plist(project_dir: Path, image_name: str) -> None:
-    """使用 iOS 14+ 的 UILaunchScreen，避免 UIScene 下 Storyboard 启动屏出现黑帧。"""
-    info_path = project_dir / IOS_LAUNCH_INFO_PLIST
-    is_info_exists = info_path.is_file()
-    if not is_info_exists:
-        raise RuntimeError(f"Xcode 工程缺少 Info.plist：{info_path}")
-
-    try:
-        with info_path.open("rb") as info_file:
-            info = plistlib.load(info_file)
-    except (OSError, plistlib.InvalidFileException) as error:
-        raise RuntimeError(f"读取 Xcode Info.plist 失败：{error}") from error
-
-    for key in list(info):
-        is_storyboard_key = key.startswith("UILaunchStoryboardName")
-        if is_storyboard_key:
-            del info[key]
-
-    info["UILaunchScreen"] = {
-        "UIImageName": image_name,
-        "UIColorName": IOS_LAUNCH_BACKGROUND_COLOR_NAME,
-        "UIImageRespectsSafeAreaInsets": False,
-    }
-    with info_path.open("wb") as info_file:
-        plistlib.dump(info, info_file, sort_keys=False)
-
-
-def _write_ios_launch_background_color(project_dir: Path) -> None:
-    """在已有 Images.xcassets 中写入浅色和深色都是白色的启动屏背景。"""
-    asset_catalog = project_dir / IOS_LAUNCH_ASSET_CATALOG_RELATIVE
-    is_catalog_exists = asset_catalog.is_dir()
-    if not is_catalog_exists:
-        raise RuntimeError(f"Xcode 工程缺少资源目录：{asset_catalog}")
-
-    white_components = {
-        "red": "1.000",
-        "green": "1.000",
-        "blue": "1.000",
-        "alpha": "1.000",
-    }
-    colorset_dir = asset_catalog / (IOS_LAUNCH_BACKGROUND_COLOR_NAME + ".colorset")
-    colorset_dir.mkdir(parents=True, exist_ok=True)
-    contents = {
-        "colors": [
-            {
-                "idiom": "universal",
-                "color": {"color-space": "srgb", "components": white_components},
-            },
-            {
-                "idiom": "universal",
-                "appearances": [{"appearance": "luminosity", "value": "dark"}],
-                "color": {"color-space": "srgb", "components": white_components},
-            },
-        ],
-        "info": {"author": "xcode", "version": 1},
-    }
-    contents_path = colorset_dir / "Contents.json"
-    contents_path.write_text(
-        json.dumps(contents, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-        newline="\n",
-    )
 
 
 def _find_exported_ipa(export_dir: Path) -> Path:
