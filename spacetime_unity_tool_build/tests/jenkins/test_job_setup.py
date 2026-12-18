@@ -93,6 +93,33 @@ def test_ios_package_job_uses_shell_macos_node_and_debug_parameters() -> None:
     assert "out/ios/**/*.ipa" in xml
 
 
+def test_ios_signed_job_exports_apple_signing_environment() -> None:
+    """验证签名 iOS 任务把 Team ID 和签名模式写入 Jenkins Shell 步骤。"""
+    command = JOB_SETUP.build_command(
+        "/usr/bin/python3",
+        "ios",
+        "ios",
+        "posix",
+        {
+            "IOS_SIGNING_MODE": "signed",
+            "IOS_TEAM_ID": "K4SC7QF5AD",
+            "IOS_EXPORT_METHOD": "development",
+        },
+    )
+    assert "export IOS_SIGNING_MODE=signed" in command
+    assert "export IOS_TEAM_ID=K4SC7QF5AD" in command
+    assert "export IOS_EXPORT_METHOD=development" in command
+    xml = JOB_SETUP.build_job_xml(
+        JOB_SETUP.PRESETS["ios_pkg"],
+        "/usr/bin/python3",
+        "posix",
+        "macos",
+        JOB_SETUP.TEMPLATE_REPO,
+        {"IOS_SIGNING_MODE": "signed", "IOS_TEAM_ID": "K4SC7QF5AD"},
+    )
+    assert "export IOS_SIGNING_MODE=signed" in xml
+
+
 def test_android_package_job_uses_posix_shell_without_macos_node_restriction() -> None:
     """验证在 macOS 部署时 Android 任务使用 Shell，但不被错误限制到 iOS 节点配置。"""
     xml = JOB_SETUP.build_job_xml(

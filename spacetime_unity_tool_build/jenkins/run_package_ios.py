@@ -142,6 +142,19 @@ def _build_ipa_name(timestamp: str, build_mode: str, signing_mode: str) -> tuple
     return f"game_{timestamp}_{build_mode}_unsigned.ipa", f"{build_mode}_unsigned"
 
 
+def _configure_ios_automatic_signing(xcodeproj: Path) -> None:
+    """把 Unity 导出的 Manual 配置改为 Automatic，供 Xcode 自动管理设备描述文件。"""
+    pbxproj_path = xcodeproj / "project.pbxproj"
+    if not pbxproj_path.is_file():
+        return
+    content = pbxproj_path.read_text(encoding="utf-8")
+    updated = content.replace("ProvisioningStyle = Manual;", "ProvisioningStyle = Automatic;")
+    if updated == content:
+        return
+    pbxproj_path.write_text(updated, encoding="utf-8", newline="\n")
+    print("[run_package_ios] 已将 Xcode 工程切换为自动签名", flush=True)
+
+
 def _sync_resources(root: Path, work_root: Path) -> None:
     """把 iOS 资源仓库同步到工程 StreamingAssets，Unity 会把它打进 Xcode 工程。"""
     platform_settings = load_platform("ios") or {}
@@ -313,6 +326,7 @@ def _build_signed_ipa(
     if profile:
         archive_command.extend(["CODE_SIGN_STYLE=Manual", f"PROVISIONING_PROFILE_SPECIFIER={profile}"])
     else:
+        _configure_ios_automatic_signing(xcodeproj)
         archive_command.append("CODE_SIGN_STYLE=Automatic")
         if device_id:
             archive_command.append("-allowProvisioningDeviceRegistration")

@@ -250,6 +250,7 @@ def build_command(
     kind: str = "resource",
     platform: str = "windows",
     runner: str = "windows",
+    extra_env: dict[str, str] | None = None,
 ) -> str:
     """生成构建步骤命令：更新子模块后执行对应打包入口。"""
     entry_script = ENTRY_SCRIPTS[kind]
@@ -257,6 +258,9 @@ def build_command(
         posix_lines: list[str] = []
         if platform != "windows":
             posix_lines.append("export RES_PLATFORM=" + shlex.quote(platform))
+        for key in sorted(extra_env or {}):
+            value = (extra_env or {})[key]
+            posix_lines.append("export " + key + "=" + shlex.quote(value))
         posix_lines.append("export PYTHONUTF8=1")
         posix_lines.append(POSIX_SUBMODULE_COMMAND)
         posix_lines.append(shlex.quote(python) + " " + entry_script)
@@ -269,6 +273,9 @@ def build_command(
     needs_platform_env = platform != "windows"
     if needs_platform_env:
         lines.append('set "RES_PLATFORM=' + platform + '"')
+    for key in sorted(extra_env or {}):
+        value = (extra_env or {})[key]
+        lines.append('set "' + key + "=" + value + '"')
 
     lines.append(SUBMODULE_COMMAND)
     lines.append('"%PYTHON_EXE%" ' + entry_script)
@@ -332,6 +339,7 @@ def build_job_xml(
     runner: str = "auto",
     ios_node: str = "macos",
     template_repo: str = TEMPLATE_REPO,
+    extra_env: dict[str, str] | None = None,
 ) -> str:
     """生成单个 Freestyle 任务的 config.xml。"""
     parameter_definitions = build_parameter_definitions(preset)
@@ -345,7 +353,9 @@ def build_job_xml(
         assigned_node_xml = f"  <assignedNode>{escape(ios_node)}</assignedNode>\n"
         can_roam = "false"
 
-    command = build_command(python, build_kind, str(build_platform), build_runner)
+    command = build_command(
+        python, build_kind, str(build_platform), build_runner, extra_env
+    )
     if build_runner == "posix":
         builder_xml = f"""    <hudson.tasks.Shell>
       <command>{escape(command)}</command>
@@ -434,11 +444,14 @@ def apply_job(
     runner: str = "auto",
     ios_node: str = "macos",
     template_repo: str = TEMPLATE_REPO,
+    extra_env: dict[str, str] | None = None,
 ) -> str:
     """写入任务配置，更新失败时先删后建。"""
     job = preset["job"]
     headers = _csrf_headers(base, user, token)
-    xml = build_job_xml(preset, python, runner, ios_node, template_repo).encode("utf-8")
+    xml = build_job_xml(
+        preset, python, runner, ios_node, template_repo, extra_env
+    ).encode("utf-8")
     post_headers = {**headers, "Content-Type": "application/xml; charset=UTF-8"}
     config_url = f"{base}/job/{urllib.parse.quote(job)}/config.xml"
 
@@ -572,6 +585,15 @@ def main(argv: list[str] | None = None) -> int:
         help="构建步骤外壳：auto 按平台与当前系统选择",
     )
     parser.add_argument("--ios-node", default="macos", help="iOS 任务锁定的 macOS 节点标签")
+    parser.add_argument(
+        "--ios-signing-mode",
+        choices=["unsigned", "signed"],
+        default="unsigned",
+        help="iOS 包任务签名模式",
+    )
+    parser.add_argument("--ios-team-id", default="", help="iOS 自动签名 Team ID")
+    parser.add_argument("--ios-export-method", default="development", help="iOS IPA 导出方式")
+    parser.add_argument("--ios-device-id", default="", help="可选 iOS 真机 UDID")
     parser.add_argument("--template-repo", default=TEMPLATE_REPO, help="Jenkins 源码管理里的模板仓库地址")
     parser.add_argument("--url", default=BASE_URL, help="Jenkins 地址")
     parser.add_argument("--python", default=DEFAULT_PYTHON, help="构建步骤使用的 Python 路径")
@@ -581,6 +603,18 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     base = args.url.rstrip("/")
+    ios_env: dict[str, str] = {}
+    if args.ios_signing_mode == "signed":
+        if not args.ios_team_id:
+            print("[job_setup] --ios-signing-mode signed 需要同时提供 --ios-team-id", file=sys.stderr)
+            return 2
+        ios_env = {
+            "IOS_SIGNING_MODE": "signed",
+            "IOS_TEAM_ID": args.ios_team_id,
+            "IOS_EXPORT_METHOD": args.ios_export_method,
+        }
+        if args.ios_device_id:
+            ios_env["IOS_DEVICE_ID"] = args.ios_device_id
     if args.views_only:
         view_result = apply_views(base, args.user, args.token, args.platform)
         if view_result != 0:
@@ -612,6 +646,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.runner,
                 args.ios_node,
                 args.template_repo,
+                ios_env if str(preset.get("kind", "resource")) == "ios" else None,
             )
         except urllib.error.HTTPError as error:
             print(f"[job_setup] {preset['job']} 失败：HTTP {error.code}", file=sys.stderr)

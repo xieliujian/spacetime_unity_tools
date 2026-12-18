@@ -134,6 +134,9 @@ def test_ios_signed_build_enables_apple_auto_signing(
     monkeypatch.setattr(IOS_SCRIPT, "_run", fake_run)
     xcodeproj = tmp_path / "Unity-iPhone.xcodeproj"
     xcodeproj.mkdir()
+    (xcodeproj / "project.pbxproj").write_text(
+        "ProvisioningStyle = Manual;\n", encoding="utf-8"
+    )
     project_dir = tmp_path / "project"
     project_dir.mkdir()
     out_dir = tmp_path / "out"
@@ -162,3 +165,6 @@ def test_ios_signed_build_enables_apple_auto_signing(
     assert "DEVELOPMENT_TEAM=K4SC7QF5AD" in archive
     assert "CODE_SIGN_STYLE=Automatic" in archive
     assert "-allowProvisioningUpdates" in captured[1]
+    assert "ProvisioningStyle = Automatic;" in (xcodeproj / "project.pbxproj").read_text(
+        encoding="utf-8"
+    )
