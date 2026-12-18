@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import os
 import plistlib
+import re
 import shutil
+import struct
 import subprocess
 import sys
 from datetime import datetime
@@ -49,6 +51,20 @@ DEFAULT_EXPORT_METHOD = "development"
 DOWNLOAD_PUBLISHER = MODULE_DIR / "download" / "publish.rb"
 DEFAULT_DOWNLOAD_ROOT = "/Users/xieliujian/package-downloads"
 DEFAULT_DOWNLOAD_MAX_VERSIONS = "10"
+SPLASH_FIRST_IMAGE_RELATIVE = (
+    "client/art/ui/Assets/UI/BuildAsset/Splash/lingren_sdk_logo_cg2.png"
+)
+IOS_LAUNCH_IMAGE_FILES = (
+    "LaunchScreen-iPhonePortrait.png",
+    "LaunchScreen-iPhoneLandscape.png",
+    "LaunchScreen-iPad.png",
+)
+IOS_LAUNCH_STORYBOARDS = (
+    "LaunchScreen-iPhone.storyboard",
+    "LaunchScreen-iPad.storyboard",
+)
+IOS_LAUNCH_CANVAS_SIZE = (1920, 1080)
+DEFAULT_SIPS_EXE = "/usr/bin/sips"
 LOG_SUFFIX = "_ios.log"
 LOG_TAIL_LINES = 40
 TRUE_VALUES = {"1", "true", "yes", "on"}
@@ -196,6 +212,89 @@ def _find_xcodeproj(project_dir: Path) -> Path:
     if recursive_candidates:
         return recursive_candidates[0]
     raise RuntimeError(f"Unity 导出目录中没有找到 .xcodeproj：{project_dir}")
+
+
+def _read_png_size(png_path: Path) -> tuple[int, int]:
+    """读取 PNG 头部的 IHDR 宽高，用于同步 Xcode storyboard 里的图片尺寸。"""
+    with png_path.open("rb") as png_file:
+        header = png_file.read(24)
+    is_png = (
+        len(header) == 24
+        and header[:8] == b"\x89PNG\r\n\x1a\n"
+        and header[12:16] == b"IHDR"
+    )
+    if not is_png:
+        raise RuntimeError(f"闪屏图不是有效的 PNG 文件：{png_path}")
+    return struct.unpack(">II", header[16:24])
+
+
+def _create_ios_launch_image(splash_source: Path, output_path: Path) -> None:
+    """把健康游戏忠告居中铺到 1920x1080 白底，保持与游戏内闪屏接近的显示比例。"""
+    sips_exe = Path(DEFAULT_SIPS_EXE)
+    width, height = IOS_LAUNCH_CANVAS_SIZE
+    command = [
+        str(sips_exe),
+        "-p",
+        str(height),
+        str(width),
+        "--padColor",
+        "FFFFFF",
+        str(splash_source),
+        "--out",
+        str(output_path),
+    ]
+    completed = subprocess.run(command, capture_output=True, text=True, check=False)
+    is_failed = completed.returncode != 0
+    if is_failed:
+        detail = (completed.stderr or completed.stdout or "").strip()
+        raise RuntimeError(f"生成 iOS 启动屏图片失败：{detail or 'sips 返回非零退出码'}")
+    actual_size = _read_png_size(output_path)
+    is_size_mismatch = actual_size != IOS_LAUNCH_CANVAS_SIZE
+    if is_size_mismatch:
+        raise RuntimeError(
+            f"iOS 启动屏图片尺寸异常：期望 {IOS_LAUNCH_CANVAS_SIZE}，实际 {actual_size}"
+        )
+
+
+def _apply_ios_launch_splash(project_dir: Path, splash_source: Path) -> None:
+    """让 iOS 系统启动屏直接显示健康游戏忠告，避免灰屏或透明占位图。"""
+    is_source_exists = splash_source.is_file()
+    if not is_source_exists:
+        raise RuntimeError(f"iOS 首张闪屏图不存在：{splash_source}")
+
+    launch_images = [
+        project_dir / file_name
+        for file_name in IOS_LAUNCH_IMAGE_FILES
+        if (project_dir / file_name).is_file()
+    ]
+    has_launch_image = len(launch_images) > 0
+    if not has_launch_image:
+        raise RuntimeError(f"Xcode 工程里没有找到 iOS 启动屏图片：{project_dir}")
+
+    first_launch_image = launch_images[0]
+    _create_ios_launch_image(splash_source, first_launch_image)
+    for launch_image in launch_images[1:]:
+        shutil.copyfile(first_launch_image, launch_image)
+
+    width, height = IOS_LAUNCH_CANVAS_SIZE
+    for storyboard_name in IOS_LAUNCH_STORYBOARDS:
+        storyboard_path = project_dir / storyboard_name
+        is_storyboard_exists = storyboard_path.is_file()
+        if not is_storyboard_exists:
+            continue
+        content = storyboard_path.read_text(encoding="utf-8")
+        updated = content
+        for launch_image in launch_images:
+            image_name = launch_image.name
+            updated = re.sub(
+                rf'(<image\s+name="{re.escape(image_name)}"\s+width=")\d+("\s+height=")\d+(")',
+                rf"\g<1>{width}\g<2>{height}\g<3>",
+                updated,
+            )
+        if updated != content:
+            storyboard_path.write_text(updated, encoding="utf-8", newline="\n")
+
+    print("[run_package_ios] iOS 启动屏已使用首张闪屏图：" + str(splash_source), flush=True)
 
 
 def _find_exported_ipa(export_dir: Path) -> Path:
@@ -503,6 +602,7 @@ def main() -> int:
             _run(unity_command, root)
 
         xcodeproj = _find_xcodeproj(project_dir)
+        _apply_ios_launch_splash(project_dir, root / SPLASH_FIRST_IMAGE_RELATIVE)
         is_project_only = _is_enabled("IOS_EXPORT_PROJECT_ONLY", "false")
         if is_project_only:
             archive_base = work_root / OUT_RELATIVE / f"game_{timestamp}_xcode"
