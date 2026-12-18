@@ -287,28 +287,35 @@ def _build_signed_ipa(
     export_method = os.environ.get("IOS_EXPORT_METHOD", DEFAULT_EXPORT_METHOD).strip()
     profile = os.environ.get("IOS_PROVISIONING_PROFILE_SPECIFIER", "").strip()
     identity = os.environ.get("IOS_CODE_SIGN_IDENTITY", "").strip()
+    device_id = os.environ.get("IOS_DEVICE_ID", "").strip()
     bundle_identifier = os.environ.get("IOS_BUNDLE_IDENTIFIER", "").strip() or _read_bundle_identifier(config_path)
     target_name = xcodeproj.stem
     archive_path = out_dir / f"{target_name}.xcarchive"
+    destination = (
+        f"platform=iOS,id={device_id}" if device_id else "generic/platform=iOS"
+    )
 
     archive_command = [
         str(xcodebuild_exe),
         "-project",
         str(xcodeproj),
-        "-target",
+        "-scheme",
         target_name,
         "-configuration",
         configuration,
-        "-sdk",
-        "iphoneos",
+        "-destination",
+        destination,
         "-archivePath",
         str(archive_path),
+        "-allowProvisioningUpdates",
         f"DEVELOPMENT_TEAM={team_id}",
     ]
     if profile:
         archive_command.extend(["CODE_SIGN_STYLE=Manual", f"PROVISIONING_PROFILE_SPECIFIER={profile}"])
     else:
         archive_command.append("CODE_SIGN_STYLE=Automatic")
+        if device_id:
+            archive_command.append("-allowProvisioningDeviceRegistration")
     if identity:
         archive_command.append(f"CODE_SIGN_IDENTITY={identity}")
     archive_command.append("archive")
@@ -340,6 +347,7 @@ def _build_signed_ipa(
             str(export_options_path),
             "-exportPath",
             str(ipa_dir),
+            "-allowProvisioningUpdates",
         ],
         project_dir,
         log_path=xcode_log,

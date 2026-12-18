@@ -108,3 +108,57 @@ def test_ios_ipa_names_distinguish_debug_release_and_signing_mode() -> None:
         "game_2026_12_18_000130_release.ipa",
         "release",
     )
+
+
+def test_ios_signed_build_enables_apple_auto_signing(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """验证签名构建使用指定设备并允许 Apple 自动登记设备和更新描述文件。"""
+    monkeypatch.setenv("IOS_TEAM_ID", "K4SC7QF5AD")
+    monkeypatch.setenv("IOS_DEVICE_ID", "00008101-TESTDEVICE")
+    monkeypatch.delenv("IOS_PROVISIONING_PROFILE_SPECIFIER", raising=False)
+    captured: list[list[str]] = []
+
+    def fake_run(
+        command: list[str],
+        cwd: Path,
+        extra_env: dict[str, str] | None = None,
+        log_path: Path | None = None,
+    ) -> None:
+        captured.append(list(command))
+        if "-exportArchive" in command:
+            export_dir = Path(command[command.index("-exportPath") + 1])
+            export_dir.mkdir(parents=True, exist_ok=True)
+            (export_dir / "exported.ipa").write_bytes(b"ipa")
+
+    monkeypatch.setattr(IOS_SCRIPT, "_run", fake_run)
+    xcodeproj = tmp_path / "Unity-iPhone.xcodeproj"
+    xcodeproj.mkdir()
+    project_dir = tmp_path / "project"
+    project_dir.mkdir()
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    config_path = tmp_path / "BuildConfig.json"
+    config_path.write_text('{"bundleIdentifier": "com.spacetime.template"}', encoding="utf-8")
+
+    result = IOS_SCRIPT._build_signed_ipa(
+        xcodeproj,
+        project_dir,
+        out_dir,
+        out_dir / "ipa",
+        "Release",
+        Path("/usr/bin/xcodebuild"),
+        tmp_path / "xcode.log",
+        config_path,
+    )
+
+    assert result.name == "exported.ipa"
+    archive = captured[0]
+    assert "-scheme" in archive
+    assert "-destination" in archive
+    assert "platform=iOS,id=00008101-TESTDEVICE" in archive
+    assert "-allowProvisioningUpdates" in archive
+    assert "-allowProvisioningDeviceRegistration" in archive
+    assert "DEVELOPMENT_TEAM=K4SC7QF5AD" in archive
+    assert "CODE_SIGN_STYLE=Automatic" in archive
+    assert "-allowProvisioningUpdates" in captured[1]
