@@ -9,7 +9,11 @@ from integrations.git_repository import GitCliRepository
 from integrations.http import UrllibHttpTransport
 from integrations.jenkins import JenkinsJobClient
 from integrations.process import LocalProcessRunner
-from integrations.secrets import ControlledFileSecretProvider, EnvironmentSecretProvider
+from integrations.secrets import (
+    BasicAuthorizationSecretProvider,
+    ControlledFileSecretProvider,
+    EnvironmentSecretProvider,
+)
 from integrations.storage import FileSystemObjectStore, HttpObjectStore
 from integrations.svn import SvnSourceProvider
 from integrations.unity import UnityBatchRunner
@@ -17,6 +21,7 @@ from integrations.workspace import LocalWorkspaceProvider
 
 __all__ = [
     "ControlledFileSecretProvider",
+    "BasicAuthorizationSecretProvider",
     "EnvironmentSecretProvider",
     "FileSystemObjectStore",
     "IntegrationFactory",

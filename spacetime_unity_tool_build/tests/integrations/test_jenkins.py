@@ -121,3 +121,70 @@ def test_jenkins_client_closes_lease_when_transport_fails() -> None:
 
     assert len(provider.leases) == 1
     assert provider.leases[0].close_calls == 1
+
+
+def test_jenkins_client_fetches_crumb_before_parameterized_upload_trigger() -> None:
+    """验证安全开启时先取 crumb，再携带授权头触发参数化 Upload 任务。"""
+    provider = _SecretProvider()
+    transport = _Transport(
+        [
+            HttpResponse(
+                200,
+                (),
+                b'{"crumbRequestField":"Jenkins-Crumb","crumb":"crumb-value"}',
+            ),
+            HttpResponse(201, (("Location", "https://jenkins.example/queue/item/8/"),), b""),
+        ]
+    )
+    client = JenkinsJobClient(
+        "https://jenkins.example",
+        transport,
+        credential=SecretRef("secret://env/JENKINS_TOKEN"),
+        secret_provider=provider,
+    )
+    request = CiJobRequest(
+        "upload-job",
+        (("PLATFORM", "android"), ("RESOURCE_COMMIT", "a" * 40)),
+        "req-upload",
+    )
+
+    handle = client.trigger_parameterized_with_crumb(request)
+
+    assert handle.queue_id == "8"
+    assert transport.requests[0].method.value == "GET"
+    assert transport.requests[0].url.endswith("/crumbIssuer/api/json")
+    assert transport.requests[1].method.value == "POST"
+    assert transport.requests[1].url.endswith("/job/upload-job/buildWithParameters")
+    assert ("Jenkins-Crumb", "crumb-value") in transport.requests[1].headers
+    assert len(provider.leases) == 2
+    assert all(lease.close_calls == 1 for lease in provider.leases)
+
+
+def test_jenkins_client_falls_back_when_crumb_endpoint_is_disabled() -> None:
+    """验证关闭安全校验的本地 Jenkins 返回 404 后仍可触发 Upload。"""
+    class NoAuthTransport:
+        """保存无认证请求并依次返回 404 与触发响应。"""
+
+        def __init__(self) -> None:
+            """初始化响应队列和请求记录。"""
+            self.responses = [
+                HttpResponse(404, (), b""),
+                HttpResponse(201, (("Location", "/queue/item/9/"),), b""),
+            ]
+            self.requests: list[HttpRequest] = []
+
+        def send(self, request: HttpRequest) -> HttpResponse:
+            """记录请求并弹出队首响应。"""
+            self.requests.append(request)
+            return self.responses.pop(0)
+
+    transport = NoAuthTransport()
+    client = JenkinsJobClient("http://127.0.0.1:8080", transport)
+
+    handle = client.trigger_parameterized_with_crumb(
+        CiJobRequest("upload-job", (), "req-local")
+    )
+
+    assert handle.queue_id == "9"
+    assert len(transport.requests) == 2
+    assert all(len(request.secret_bindings) == 0 for request in transport.requests)

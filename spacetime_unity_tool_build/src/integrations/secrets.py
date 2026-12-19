@@ -7,8 +7,10 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import threading
+from collections.abc import Mapping
 
 from ports.secrets import SecretLease, SecretLeaseRequest, SecretProvider
 
@@ -95,6 +97,77 @@ class EnvironmentSecretProvider(SecretProvider):
         if value is None or value == "":
             raise KeyError(f"环境变量不存在或为空: {name}")
         return _EnvironmentSecretLease({binding_id: value for binding_id in request.binding_ids})
+
+
+class BasicAuthorizationSecretProvider(SecretProvider):
+    """把 Jenkins 用户名与 API Token 在租约内组合为 Basic Authorization。
+
+    提供器只保存环境变量名，不在构造或 ``repr`` 中保存秘密值。每次 HTTP 请求取得的
+    租约读取两个环境变量并为同样数量的 binding 返回同一个 Basic 头。
+    """
+
+    def __init__(
+        self,
+        user_env: str = "JENKINS_USER",
+        token_env: str = "JENKINS_API_TOKEN",
+        environment: Mapping[str, str] | None = None,
+    ) -> None:
+        """校验两个环境变量名。
+
+        参数：
+            user_env: Jenkins 用户名环境变量名。
+            token_env: Jenkins API Token 环境变量名。
+            environment: 可选显式环境映射；缺省在 acquire 时读取当前进程环境。
+
+        返回：
+            无。
+
+        异常：
+            变量名为空、不是字符串或包含非法字符时抛出 ``ValueError``。
+
+        约束与副作用：
+            只保存公开变量名，不读取当前环境。
+        """
+        for field_name, value in (("user_env", user_env), ("token_env", token_env)):
+            if not isinstance(value, str) or not value:
+                raise ValueError(f"{field_name} 必须是非空字符串")
+            if any(character in value for character in "=\r\n"):
+                raise ValueError(f"{field_name} 包含非法环境变量字符")
+        self._user_env = user_env
+        self._token_env = token_env
+        self._environment = environment
+
+    def acquire(self, request: SecretLeaseRequest) -> SecretLease:
+        """读取用户与令牌并生成只供当前请求使用的租约。
+
+        参数：
+            request: 至少包含一个 binding，引用用户环境变量。
+
+        返回：
+            解析后返回 ``Basic <base64>`` 的短期租约。
+
+        异常：
+            请求非法、引用不匹配或环境变量缺失时抛出 ``ValueError`` / ``KeyError``。
+
+        约束与副作用：
+            只读取环境变量并编码到内存租约，不输出日志或修改环境。
+        """
+        if not isinstance(request, SecretLeaseRequest):
+            raise TypeError("request 必须是 SecretLeaseRequest")
+        locator = request.reference.reveal_locator()
+        expected_locator = f"secret://env/{self._user_env}"
+        if locator != expected_locator:
+            raise ValueError("Basic 凭据引用必须指向配置的用户环境变量")
+        source_environment = os.environ if self._environment is None else self._environment
+        user = source_environment.get(self._user_env)
+        token = source_environment.get(self._token_env)
+        if user is None or user == "":
+            raise KeyError(f"环境变量不存在或为空: {self._user_env}")
+        if token is None or token == "":
+            raise KeyError(f"环境变量不存在或为空: {self._token_env}")
+        encoded = base64.b64encode(f"{user}:{token}".encode("utf-8")).decode("ascii")
+        values = {binding_id: "Basic " + encoded for binding_id in request.binding_ids}
+        return _EnvironmentSecretLease(values)
 
 
 class ControlledFileSecretProvider(SecretProvider):

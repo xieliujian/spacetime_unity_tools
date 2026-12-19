@@ -1,6 +1,6 @@
 # Jenkins 资源打包
 
-模板工程 Jenkins 的两个资源打包任务由本目录脚本维护，任务配置本身存在 Jenkins，脚本负责重建。
+模板工程 Jenkins 的资源打包、平台打包和移动端 Upload 任务由本目录脚本维护，任务配置本身存在 Jenkins，脚本负责重建。
 
 ## 一键重建
 
@@ -26,15 +26,17 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 顶部标签页由 `VIEWS` 维护，任务按平台归类，`all` 视图始终列出全部任务。
 
 - `Windows`：包含 `spacetime_template_Windows_Res_Audio`、`spacetime_template_Windows_Res_Config`、`spacetime_template_Windows_Res_Shader`、`spacetime_template_Windows_Res_UI`、`spacetime_template_Windows_Pkg`，当前 5 个任务都是 Windows 的资源与包。
-- `Android`：包含 `spacetime_template_Android_Res_Audio`、`spacetime_template_Android_Res_Config`、`spacetime_template_Android_Res_Shader`、`spacetime_template_Android_Res_UI`、`spacetime_template_Android_Pkg`。
-- `iOS`：包含 `spacetime_template_iOS_Res_Audio`、`spacetime_template_iOS_Res_Config`、`spacetime_template_iOS_Res_Shader`、`spacetime_template_iOS_Res_UI`、`spacetime_template_iOS_Pkg`。
+- `Android`：包含 `spacetime_template_Android_Res_Audio`、`spacetime_template_Android_Res_Config`、`spacetime_template_Android_Res_Shader`、`spacetime_template_Android_Res_UI`、`spacetime_template_Android_Res_Upload`、`spacetime_template_Android_Pkg`。
+- `iOS`：包含 `spacetime_template_iOS_Res_Audio`、`spacetime_template_iOS_Res_Config`、`spacetime_template_iOS_Res_Shader`、`spacetime_template_iOS_Res_UI`、`spacetime_template_iOS_Res_Upload`、`spacetime_template_iOS_Pkg`。
 
 ## 脚本分工
 
 | 文件 | 作用 |
 | --- | --- |
-| run_res.py | Jenkins 构建入口：更新子模块，按参数调 package_res.py，输出构建描述行 |
-| run_audio.py | 把 FMOD 银行同步到资源仓库 |
+| run_res.py | Jenkins 构建入口：更新子模块，按参数调 package_res.py，移动端成功后触发 Upload |
+| run_audio.py | 把 FMOD 银行同步到资源仓库，移动端成功后触发 Upload |
+| auto_upload.py | 读取资源仓库 HEAD，通过 Jenkins REST 触发配置的 Upload 任务 |
+| run_upload_res.py | Android/iOS Upload 入口：校验固定提交与来源，发布 CDN 和比较状态 |
 | run_package_win.py | 构建 Windows 玩家包并提交发布仓库 |
 | run_package_android.py | 导出 Android Gradle 工程，用 gradle assembleRelease 出 APK 并发布下载站 |
 | run_package_ios.py | 在 macOS 导出 Unity Xcode 工程，用 xcodebuild 生成 IPA 并发布下载站 |
@@ -58,6 +60,10 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 | `resource_dir` | 工作区里克隆资源仓库的目录名 |
 | `audio_source` | FMOD 银行来源目录 |
 | `build_target` | Unity 构建目标 |
+| `cdn_repo` | 完整版本 CDN 仓库，仅移动端 Upload 使用 |
+| `publish_state_repo` | 派生比较状态仓库，仅移动端 Upload 使用 |
+| `hotupdate_branch` | CDN 与比较状态仓库分支 |
+| `upload_job` | 资源构建成功后自动触发的 Jenkins Upload 任务名 |
 
 当前内容：
 
@@ -70,12 +76,32 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 构建命令用 `RES_PLATFORM` 选择平台，新增平台时在 TOML 里加一节同名配置即可。
 Android 与 iOS 音效都取 `client/art/fmod/default/Build/Mobile`，FMOD Studio 的移动平台银行导出到这里，缺失时任务直接报失败。
 
+## 移动端资源热更 Upload
+
+Android、iOS 各有一个 Upload 任务，均关闭 Jenkins 并发构建。资源打包任务成功推送后，`auto_upload.py` 会把资源仓库当前 HEAD 作为 `RESOURCE_COMMIT`，连同 `PLATFORM`、`SOURCE_JOB`、`SOURCE_BUILD_NO` 触发对应 Upload 任务。手动执行时，`SOURCE_JOB` 与 `SOURCE_BUILD_NO` 留空，但必须填写完整的 `RESOURCE_COMMIT`。
+
+Upload 任务从 `platforms.toml` 读取 BuildRes、CDN、发布状态仓库及分支，先校验 CDN 活动版本，再按完整快照发布。Jenkins 描述和控制台会输出平台、`FileListNo`、BuildRes 提交、Source 与 Upload 任务/构建号。
+
+自动触发依赖以下环境：
+
+- `JENKINS_URL`、`JOB_NAME`、`BUILD_NUMBER`：Jenkins 自动提供。
+- `JENKINS_USER`、`JENKINS_API_TOKEN`：开启 Jenkins 安全校验时成对配置，建议使用 Jenkins 凭据绑定；关闭校验的本地 Jenkins 可以都不配置。
+
+开启安全校验时，在 Jenkins 中创建 Username with password 类型凭据，再通过任务部署参数绑定到 `JENKINS_USER` 与 `JENKINS_API_TOKEN`：
+
+    python job_setup.py --preset android_upload --jenkins-credential-id <凭据ID>
+    python job_setup.py --preset ios_upload --jenkins-credential-id <凭据ID>
+
+`--jenkins-credential-id` 只写入 Jenkins 任务绑定配置，不进入源码仓库。关闭安全校验的本地 Jenkins 可省略该参数。
+
+本地直接运行资源脚本且不存在 Jenkins 上下文时跳过自动触发。Jenkins 环境下任一必需变量缺失，或资源仓库本地 HEAD 未推送到 `origin/main`，任务失败并在控制台说明原因。Git 推送认证沿用 Jenkins 本机已配置的 Git 凭据助手或 SSH 配置，不写入任务脚本。
+
 Android 打包的 gradle 按顺序解析：导出工程里的 `gradlew`/`gradlew.bat`、环境变量 `GRADLE_EXE`、Windows 默认路径、PATH 上的 `gradle`。
 
 ## 任务内容
 
 - 源码管理：模板仓库 main，检出到 src，检出阶段不递归子模块
-- 参数：各任务的主打包开关默认勾选；Windows 包和 Android 包额外提供默认勾选的 BUILD_DEBUG
+- 参数：资源与平台打包任务提供各自主开关；Windows 包和 Android 包额外提供默认勾选的 BUILD_DEBUG；Upload 任务提供 `PLATFORM`、`RESOURCE_COMMIT`、`SOURCE_JOB`、`SOURCE_BUILD_NO` 四个文本参数
 - 编译宏：Windows 和 Android 包在 Unity 启动前临时写入 `Assets/csc.rsp`，Debug 包附加 `-define:DEBUG_MODE`，构建后恢复原文件
 - 构建命令：chcp 65001、设置 PYTHON_EXE、更新两个子模块、执行本目录的 run_res.py
 - 归档：Config 为 BuildRes/config/**，Shader 为 BuildRes/depend/**、BuildRes/*.txt 与 log/**

@@ -16,7 +16,11 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, cast
 
+from auto_upload import notify_upload
+from core.errors import ToolExecutionError
+from core.platforms import BuildPlatform
 from platform_config import (
     github_git_config_args,
     load_platform,
@@ -130,19 +134,33 @@ def main() -> int:
             "--push",
         ]
         _run(command, root)
+        upload_handle = None
+        is_mobile_platform = platform in ("android", "ios")
+        if is_mobile_platform:
+            upload_handle = notify_upload(
+                BuildPlatform(platform),
+                platform_settings,
+                root.parent / repo_subdir,
+            )
     except subprocess.CalledProcessError as error:
         print(f"[run_res] 失败：{error}", file=sys.stderr)
         _report("失败：" + "、".join(task_labels) + "，原因见控制台")
         return 1
+    except (RuntimeError, ToolExecutionError, ValueError) as error:
+        print(f"[run_res] 资源已推送但触发 Upload 失败：{error}", file=sys.stderr)
+        _report("失败：" + "、".join(task_labels) + "，资源已推送但触发 Upload 失败")
+        return 1
 
-    _report("成功：" + "、".join(task_labels))
+    upload_text = "，已触发 Upload" if is_mobile_platform and upload_handle is not None else ""
+    _report("成功：" + "、".join(task_labels) + upload_text)
     return 0
 
 
 if __name__ == "__main__":
     for _stream in (sys.stdout, sys.stderr):
+        configurable_stream = cast(Any, _stream)
         if hasattr(_stream, "reconfigure"):
-            _stream.reconfigure(encoding="utf-8", errors="replace")
+            configurable_stream.reconfigure(encoding="utf-8", errors="replace")
     os.environ.setdefault("PYTHONUTF8", "1")
     raise SystemExit(main())
 

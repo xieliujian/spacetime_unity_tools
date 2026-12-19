@@ -19,6 +19,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import cast
 from xml.sax.saxutils import escape
 
 BASE_URL = "http://127.0.0.1:8080"
@@ -33,8 +34,9 @@ WINDOWS_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_bu
 ANDROID_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_package_android.py"
 IOS_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_package_ios.py"
 AUDIO_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_audio.py"
+UPLOAD_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_upload_res.py"
 
-PRESETS = {
+PRESETS: dict[str, dict[str, object]] = {
     "config": {
         "job": "spacetime_template_Windows_Res_Config",
         "description": "配置打包：勾选 BUILD_CONFIG 后打配表并提交资源仓库。",
@@ -97,6 +99,19 @@ PRESETS = {
         "kind": "audio",
         "platform": "android",
     },
+    "android_upload": {
+        "job": "spacetime_template_Android_Res_Upload",
+        "description": "Android 资源上传：按固定 BuildRes 提交发布完整 CDN 版本并回读确认。",
+        "string_parameters": (
+            ("PLATFORM", "发布平台，必须是 android", "android"),
+            ("RESOURCE_COMMIT", "本次发布的完整 BuildRes Git 提交 SHA", ""),
+            ("SOURCE_JOB", "自动上传来源资源任务，手动上传留空", ""),
+            ("SOURCE_BUILD_NO", "自动上传来源构建号，手动上传留空", ""),
+        ),
+        "artifacts": "log/**",
+        "kind": "upload",
+        "platform": "android",
+    },
     "android_pkg": {
         "job": "spacetime_template_Android_Pkg",
         "description": "Android 包：构建 APK 到工作区 out/android，只在 Jenkins 归档。",
@@ -135,6 +150,19 @@ PRESETS = {
         "kind": "audio",
         "platform": "ios",
     },
+    "ios_upload": {
+        "job": "spacetime_template_iOS_Res_Upload",
+        "description": "iOS 资源上传：按固定 BuildRes 提交发布完整 CDN 版本并回读确认。",
+        "string_parameters": (
+            ("PLATFORM", "发布平台，必须是 ios", "ios"),
+            ("RESOURCE_COMMIT", "本次发布的完整 BuildRes Git 提交 SHA", ""),
+            ("SOURCE_JOB", "自动上传来源资源任务，手动上传留空", ""),
+            ("SOURCE_BUILD_NO", "自动上传来源构建号，手动上传留空", ""),
+        ),
+        "artifacts": "log/**",
+        "kind": "upload",
+        "platform": "ios",
+    },
     "ios_pkg": {
         "job": "spacetime_template_iOS_Pkg",
         "description": "iOS 包：在 macOS 节点导出 Xcode 工程并生成 IPA，自动发布到本机下载站。",
@@ -168,6 +196,7 @@ VIEWS = {
         "spacetime_template_Android_Res_Config",
         "spacetime_template_Android_Res_Shader",
         "spacetime_template_Android_Res_UI",
+        "spacetime_template_Android_Res_Upload",
         "spacetime_template_Android_Pkg",
     ),
     "Windows": (
@@ -182,6 +211,7 @@ VIEWS = {
         "spacetime_template_iOS_Res_Config",
         "spacetime_template_iOS_Res_Shader",
         "spacetime_template_iOS_Res_UI",
+        "spacetime_template_iOS_Res_Upload",
         "spacetime_template_iOS_Pkg",
     ),
 }
@@ -242,6 +272,7 @@ ENTRY_SCRIPTS = {
     "windows": WINDOWS_ENTRY_SCRIPT,
     "android": ANDROID_ENTRY_SCRIPT,
     "ios": IOS_ENTRY_SCRIPT,
+    "upload": UPLOAD_ENTRY_SCRIPT,
 }
 
 
@@ -321,9 +352,32 @@ def build_boolean_parameter_xml(name: str, description: str, default_value: bool
     return parameter_xml
 
 
+def build_string_parameter_xml(name: str, description: str, default_value: str) -> str:
+    """生成一个保留空字符串默认值的 Jenkins 文本参数。"""
+    parameter_xml = f"""        <hudson.model.StringParameterDefinition>
+          <name>{escape(name)}</name>
+          <description>{escape(description)}</description>
+          <defaultValue>{escape(default_value)}</defaultValue>
+          <trim>true</trim>
+        </hudson.model.StringParameterDefinition>"""
+    return parameter_xml
+
+
 def build_parameter_definitions(preset: dict[str, object]) -> str:
-    """生成任务参数定义，平台包任务额外提供默认开启的 Debug 开关。"""
-    parameter_name, parameter_description = preset["parameter"]
+    """生成布尔或 Upload 文本参数定义。"""
+    raw_string_parameters = preset.get("string_parameters")
+    if isinstance(raw_string_parameters, tuple):
+        string_parameters = cast(tuple[tuple[str, str, str], ...], raw_string_parameters)
+        string_parameter_xmls: list[str] = []
+        for item in string_parameters:
+            name, description, default_value = item
+            string_parameter_xmls.append(
+                build_string_parameter_xml(name, description, default_value)
+            )
+        return "\n".join(string_parameter_xmls)
+
+    parameter_spec = cast(tuple[str, str], preset["parameter"])
+    parameter_name, parameter_description = parameter_spec
     parameter_xmls = [build_boolean_parameter_xml(parameter_name, parameter_description)]
     has_debug_parameter = preset.get("has_debug_parameter", False)
     if has_debug_parameter:
@@ -340,11 +394,12 @@ def build_job_xml(
     ios_node: str = "macos",
     template_repo: str = TEMPLATE_REPO,
     extra_env: dict[str, str] | None = None,
+    jenkins_credential_id: str = "",
 ) -> str:
     """生成单个 Freestyle 任务的 config.xml。"""
     parameter_definitions = build_parameter_definitions(preset)
-    build_kind = preset.get("kind", "resource")
-    build_platform = preset.get("platform", "windows")
+    build_kind = str(preset.get("kind", "resource"))
+    build_platform = str(preset.get("platform", "windows"))
     build_runner = resolve_runner(preset, runner)
     uses_macos_agent = build_platform == "ios"
     assigned_node_xml = ""
@@ -365,9 +420,25 @@ def build_job_xml(
       <command>{escape(command)}</command>
       <configuredLocalRules/>
     </hudson.tasks.BatchFile>"""
+    build_wrappers_xml = "  <buildWrappers/>"
+    if build_kind == "upload" and jenkins_credential_id.strip():
+        credential_id = jenkins_credential_id.strip()
+        if any(character in credential_id for character in "\r\n\t"):
+            raise ValueError("jenkins_credential_id 必须是单行文本")
+        build_wrappers_xml = f"""  <buildWrappers>
+    <org.jenkinsci.plugins.credentialsbinding.impl.SecretBuildWrapper>
+      <bindings>
+        <org.jenkinsci.plugins.credentialsbinding.impl.UsernamePasswordMultiBinding>
+          <credentialsId>{escape(credential_id)}</credentialsId>
+          <usernameVariable>JENKINS_USER</usernameVariable>
+          <passwordVariable>JENKINS_API_TOKEN</passwordVariable>
+        </org.jenkinsci.plugins.credentialsbinding.impl.UsernamePasswordMultiBinding>
+      </bindings>
+    </org.jenkinsci.plugins.credentialsbinding.impl.SecretBuildWrapper>
+  </buildWrappers>"""
     return f"""<?xml version='1.1' encoding='UTF-8'?>
 <project>
-  <description>{escape(preset["description"])}</description>
+  <description>{escape(str(preset["description"]))}</description>
   <keepDependencies>false</keepDependencies>
   <properties>
     <hudson.model.ParametersDefinitionProperty>
@@ -414,7 +485,7 @@ def build_job_xml(
   </builders>
   <publishers>
     <hudson.tasks.ArtifactArchiver>
-      <artifacts>{escape(preset["artifacts"])}</artifacts>
+      <artifacts>{escape(str(preset["artifacts"]))}</artifacts>
       <allowEmptyArchive>true</allowEmptyArchive>
       <onlyIfSuccessful>false</onlyIfSuccessful>
       <fingerprint>false</fingerprint>
@@ -423,7 +494,7 @@ def build_job_xml(
       <followSymlinks>true</followSymlinks>
     </hudson.tasks.ArtifactArchiver>
 {DESCRIPTION_PUBLISHERS}  </publishers>
-  <buildWrappers/>
+{build_wrappers_xml}
 </project>
 """
 
@@ -445,12 +516,19 @@ def apply_job(
     ios_node: str = "macos",
     template_repo: str = TEMPLATE_REPO,
     extra_env: dict[str, str] | None = None,
+    jenkins_credential_id: str = "",
 ) -> str:
     """写入任务配置，更新失败时先删后建。"""
-    job = preset["job"]
+    job = str(preset["job"])
     headers = _csrf_headers(base, user, token)
     xml = build_job_xml(
-        preset, python, runner, ios_node, template_repo, extra_env
+        preset,
+        python,
+        runner,
+        ios_node,
+        template_repo,
+        extra_env,
+        jenkins_credential_id,
     ).encode("utf-8")
     post_headers = {**headers, "Content-Type": "application/xml; charset=UTF-8"}
     config_url = f"{base}/job/{urllib.parse.quote(job)}/config.xml"
@@ -594,6 +672,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ios-team-id", default="", help="iOS 自动签名 Team ID")
     parser.add_argument("--ios-export-method", default="development", help="iOS IPA 导出方式")
     parser.add_argument("--ios-device-id", default="", help="可选 iOS 真机 UDID")
+    parser.add_argument(
+        "--jenkins-credential-id",
+        default="",
+        help="Upload 任务绑定的 Jenkins 用户名密码凭据 ID，本地无校验 Jenkins 可留空",
+    )
     parser.add_argument("--template-repo", default=TEMPLATE_REPO, help="Jenkins 源码管理里的模板仓库地址")
     parser.add_argument("--url", default=BASE_URL, help="Jenkins 地址")
     parser.add_argument("--python", default=DEFAULT_PYTHON, help="构建步骤使用的 Python 路径")
@@ -647,6 +730,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.ios_node,
                 args.template_repo,
                 ios_env if str(preset.get("kind", "resource")) == "ios" else None,
+                args.jenkins_credential_id if str(preset.get("kind", "resource")) == "upload" else "",
             )
         except urllib.error.HTTPError as error:
             print(f"[job_setup] {preset['job']} 失败：HTTP {error.code}", file=sys.stderr)

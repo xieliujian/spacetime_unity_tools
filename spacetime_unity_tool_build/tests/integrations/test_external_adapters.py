@@ -14,7 +14,7 @@ import pytest
 
 from configuration.model import SecretRef
 from integrations.jenkins import JenkinsJobClient
-from integrations.secrets import EnvironmentSecretProvider
+from integrations.secrets import BasicAuthorizationSecretProvider, EnvironmentSecretProvider
 from integrations.storage import FileSystemObjectStore
 from integrations.unity import UnityBatchRunner
 from integrations.workspace import LocalWorkspaceProvider
@@ -100,6 +100,38 @@ def test_environment_secret_lease_closes_and_rejects_unknown_binding(
     lease.close()
     with pytest.raises(RuntimeError):
         lease.resolve("token")
+
+
+def test_basic_authorization_provider_combines_ci_credentials_without_repr_leak(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 Basic 凭据只在租约内组合，关闭后不能解析且 repr 不暴露秘密。"""
+    monkeypatch.setenv("JENKINS_USER", "ci-user")
+    monkeypatch.setenv("JENKINS_API_TOKEN", "ci-token")
+    provider = BasicAuthorizationSecretProvider()
+
+    lease = provider.acquire(
+        SecretLeaseRequest(SecretRef("secret://env/JENKINS_USER"), "jenkins", ("auth",))
+    )
+
+    assert lease.resolve("auth") == "Basic Y2ktdXNlcjpjaS10b2tlbg=="
+    assert "ci-token" not in repr(lease)
+    lease.close()
+    with pytest.raises(RuntimeError):
+        lease.resolve("auth")
+
+
+def test_basic_authorization_provider_uses_explicit_environment_mapping() -> None:
+    """验证显式环境映射中的 Jenkins 凭据不会被当前进程环境覆盖或丢失。"""
+    provider = BasicAuthorizationSecretProvider(
+        environment={"JENKINS_USER": "map-user", "JENKINS_API_TOKEN": "map-token"}
+    )
+    lease = provider.acquire(
+        SecretLeaseRequest(SecretRef("secret://env/JENKINS_USER"), "jenkins", ("auth",))
+    )
+
+    assert lease.resolve("auth").startswith("Basic ")
+    lease.close()
 
 
 def test_filesystem_object_store_is_idempotent_and_cas_detects_conflict(tmp_path: Path) -> None:

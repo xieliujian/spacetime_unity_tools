@@ -38,16 +38,70 @@ PLATFORM_CONFIG = _load_platform_config()
 
 
 def test_android_and_ios_presets_and_views_are_complete() -> None:
-    """验证 Android、iOS 各包含 5 个完整任务并归入各自平台视图。"""
+    """验证 Android、iOS 各包含 6 个完整任务并归入各自平台视图。"""
     android_jobs = [JOB_SETUP.PRESETS[name]["job"] for name in JOB_SETUP.select_presets("android")]
     ios_jobs = [JOB_SETUP.PRESETS[name]["job"] for name in JOB_SETUP.select_presets("ios")]
 
-    assert len(android_jobs) == 5
-    assert len(ios_jobs) == 5
+    assert len(android_jobs) == 6
+    assert len(ios_jobs) == 6
     assert set(android_jobs) == set(JOB_SETUP.VIEWS["Android"])
     assert set(ios_jobs) == set(JOB_SETUP.VIEWS["iOS"])
     assert "spacetime_template_iOS_Pkg" in ios_jobs
     assert "spacetime_template_Android_Pkg" in android_jobs
+    assert "spacetime_template_Android_Res_Upload" in android_jobs
+    assert "spacetime_template_iOS_Res_Upload" in ios_jobs
+
+
+def test_upload_jobs_define_identity_parameters_and_serial_execution() -> None:
+    """验证 Upload 任务提供结构化来源参数、禁用并发并执行独立入口脚本。"""
+    android_xml = JOB_SETUP.build_job_xml(
+        JOB_SETUP.PRESETS["android_upload"],
+        "/Users/example/python3",
+        "posix",
+        "macos",
+    )
+    ios_xml = JOB_SETUP.build_job_xml(
+        JOB_SETUP.PRESETS["ios_upload"],
+        "/Users/example/python3",
+        "auto",
+        "macos",
+    )
+
+    for xml, platform in ((android_xml, "android"), (ios_xml, "ios")):
+        for parameter_name in (
+            "PLATFORM",
+            "RESOURCE_COMMIT",
+            "SOURCE_JOB",
+            "SOURCE_BUILD_NO",
+        ):
+            assert f"<name>{parameter_name}</name>" in xml
+        assert "<concurrentBuild>false</concurrentBuild>" in xml
+        assert "<hudson.model.StringParameterDefinition>" in xml
+        assert "<hudson.model.BooleanParameterDefinition>" not in xml
+        assert f"export RES_PLATFORM={platform}" in xml
+        assert JOB_SETUP.UPLOAD_ENTRY_SCRIPT in xml
+    assert "<defaultValue>android</defaultValue>" in android_xml
+    assert "<defaultValue>ios</defaultValue>" in ios_xml
+    assert "<assignedNode>macos</assignedNode>" in ios_xml
+
+
+def test_upload_job_can_bind_jenkins_username_password_credentials() -> None:
+    """验证部署参数可为 Upload 任务生成用户名密码环境变量绑定。"""
+    xml = JOB_SETUP.build_job_xml(
+        JOB_SETUP.PRESETS["android_upload"],
+        "C:/Python310/python.exe",
+        "windows",
+        "macos",
+        JOB_SETUP.TEMPLATE_REPO,
+        None,
+        "jenkins-upload-ci",
+    )
+
+    assert "org.jenkinsci.plugins.credentialsbinding.impl.SecretBuildWrapper" in xml
+    assert "org.jenkinsci.plugins.credentialsbinding.impl.UsernamePasswordMultiBinding" in xml
+    assert "<credentialsId>jenkins-upload-ci</credentialsId>" in xml
+    assert "<usernameVariable>JENKINS_USER</usernameVariable>" in xml
+    assert "<passwordVariable>JENKINS_API_TOKEN</passwordVariable>" in xml
 
 
 def test_posix_command_exports_platform_and_runs_ios_entry() -> None:
@@ -157,6 +211,24 @@ def test_platform_toml_contains_android_and_ios_mobile_audio_settings() -> None:
     assert platforms["ios"]["resource_dir"] == "BuildRes_ios"
     assert platforms["android"]["audio_source"] == "client/art/fmod/default/Build/Mobile"
     assert platforms["ios"]["audio_source"] == "client/art/fmod/default/Build/Mobile"
+
+
+def test_platform_toml_contains_mobile_hotupdate_repository_settings() -> None:
+    """验证 Android、iOS 上传任务地址、CDN 仓库与比较状态仓库均来自配置。"""
+    platforms = PLATFORM_CONFIG.load_platforms()
+
+    for platform in ("android", "ios"):
+        settings = platforms[platform]
+        assert settings["cdn_repo"] == (
+            "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
+        )
+        assert settings["publish_state_repo"] == (
+            "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
+        )
+        assert settings["hotupdate_branch"] == "main"
+        assert settings["upload_job"].endswith("_Res_Upload")
+        assert settings["upload_job"] == JOB_SETUP.PRESETS[f"{platform}_upload"]["job"]
+    assert "upload_job" not in platforms["windows"]
 
 
 def test_remote_url_for_host_selects_ssh_only_on_posix() -> None:

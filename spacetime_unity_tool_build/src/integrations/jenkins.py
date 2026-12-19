@@ -62,6 +62,7 @@ class JenkinsJobClient(CiJobClient):
         path: str,
         body: bytes = b"",
         *,
+        headers: tuple[tuple[str, str], ...] = (),
         check_status: bool = True,
     ) -> HttpResponse:
         """在单次 HTTP 请求边界申请并释放 Jenkins 凭据租约。"""
@@ -81,11 +82,12 @@ class JenkinsJobClient(CiJobClient):
             lease = SecretLeaseGuard(raw_lease)
             bindings = (self._authorization_binding,)
         try:
+            request_headers = (("Content-Type", "application/x-www-form-urlencoded"), *headers)
             response = self._transport.send(
                 HttpRequest(
                     method,
                     self._base_url + path,
-                    headers=(("Content-Type", "application/x-www-form-urlencoded"),),
+                    headers=request_headers,
                     body=body,
                     secret_bindings=bindings,
                     secret_lease=lease,
@@ -100,11 +102,77 @@ class JenkinsJobClient(CiJobClient):
 
     def trigger(self, request: CiJobRequest) -> CiJobHandle:
         """触发参数化 Job 并从 Location 解析队列 ID。"""
+        return self._trigger(request)
+
+    def trigger_parameterized_with_crumb(self, request: CiJobRequest) -> CiJobHandle:
+        """先获取 Jenkins CSRF crumb，再触发参数化 Job。
+
+        参数：
+            request: 已校验的 Job 与参数请求。
+
+        返回：
+            包含队列 ID 的 ``CiJobHandle``。
+
+        异常：
+            crumb 请求返回非 404 错误、响应缺少合法字段或触发失败时抛出
+            ``ToolExecutionError``。
+
+        约束与副作用：
+            每次调用先 GET crumb，再 POST 触发；每次 HTTP 操作分别申请和关闭凭据租约。
+            安全关闭的 Jenkins 返回 404 时回退到直接触发。
+        """
+        if not isinstance(request, CiJobRequest):
+            raise TypeError("request 必须是 CiJobRequest")
+        response = self._send(
+            HttpMethod.GET,
+            "/crumbIssuer/api/json",
+            check_status=False,
+        )
+        if response.status_code == 404:
+            return self._trigger(request)
+        if response.status_code >= 400:
+            raise ToolExecutionError(f"Jenkins crumb 请求失败: {response.status_code}")
+        payload = self._json(response)
+        field_name = payload.get("crumbRequestField")
+        crumb = payload.get("crumb")
+        if not isinstance(field_name, str) or not field_name or not isinstance(crumb, str) or not crumb:
+            raise ToolExecutionError("Jenkins crumb 响应字段缺失")
+        has_invalid_name = any(character in field_name for character in "\r\n:")
+        is_reserved_name = field_name.casefold() == "content-type"
+        if has_invalid_name or is_reserved_name:
+            raise ToolExecutionError("Jenkins crumb 字段名非法")
+        return self._trigger(request, ((field_name, crumb),))
+
+    def _trigger(
+        self,
+        request: CiJobRequest,
+        headers: tuple[tuple[str, str], ...] = (),
+    ) -> CiJobHandle:
+        """发送参数化触发请求并解析队列 Location。
+
+        参数：
+            request: 已校验的 Job 与参数请求。
+            headers: 可选的 CSRF 等附加请求头。
+
+        返回：
+            包含队列 ID 的句柄。
+
+        异常：
+            请求非法或响应缺少合法 Location 时抛出异常。
+
+        约束与副作用：
+            只发送一次 POST，不轮询队列或泄露参数中的非公开环境。
+        """
         if not isinstance(request, CiJobRequest):
             raise TypeError("request 必须是 CiJobRequest")
         job = quote(request.job_name, safe="")
         body = urlencode(dict(request.parameters)).encode("utf-8")
-        response = self._send(HttpMethod.POST, f"/job/{job}/buildWithParameters", body)
+        response = self._send(
+            HttpMethod.POST,
+            f"/job/{job}/buildWithParameters",
+            body,
+            headers=headers,
+        )
         location = next(
             (value for name, value in response.headers if name.casefold() == "location"), ""
         )

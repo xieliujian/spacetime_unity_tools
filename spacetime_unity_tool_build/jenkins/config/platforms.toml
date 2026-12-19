@@ -19,6 +19,14 @@ build_target = "StandaloneWindows64"
 label = "Android"
 # 该平台的资源仓库地址，资源任务提交到这里
 resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_android.git"
+# 客户端下载的完整版本 CDN 仓库，仅 Upload 任务写入
+cdn_repo = "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
+# 派生比较状态仓库，只供 Upload 任务维护，不提供给客户端
+publish_state_repo = "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
+# 热更发布仓库分支
+hotupdate_branch = "main"
+# Jenkins Upload 任务名，供资源打包完成后自动触发
+upload_job = "spacetime_template_Android_Res_Upload"
 # 工作区里克隆资源仓库的目录名，与 Windows 分开避免互相覆盖
 resource_dir = "BuildRes_android"
 # FMOD 银行来源目录。FMOD Studio 的移动平台银行放在 Build/Mobile，Android 与 iOS 共用
@@ -31,6 +39,14 @@ build_target = "Android"
 label = "iOS"
 # 该平台的资源仓库地址，资源任务提交到这里
 resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_ios.git"
+# 客户端下载的完整版本 CDN 仓库，仅 Upload 任务写入
+cdn_repo = "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
+# 派生比较状态仓库，只供 Upload 任务维护，不提供给客户端
+publish_state_repo = "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
+# 热更发布仓库分支
+hotupdate_branch = "main"
+# Jenkins Upload 任务名，供资源打包完成后自动触发
+upload_job = "spacetime_template_iOS_Res_Upload"
 # 工作区里克隆资源仓库的目录名，与 Windows、Android 分开避免互相覆盖
 resource_dir = "BuildRes_ios"
 # FMOD 银行来源目录，Android 与 iOS 共用 FMOD Studio 的移动平台银行

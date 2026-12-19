@@ -18,7 +18,7 @@
 - 第二阶段记录见 `readme/version_build/13_第二阶段领域模型与DAG实施计划.md`。
 - 第三阶段计划见 `readme/version_build/14_第三阶段兼容协议实施计划.md`。
 - 尚未实现的命令不得写入本文档或宣称可用。
-- 资源热更新第一层协议与离线发布核心、第二层本地 Git 仓库适配和发布编排已经实现；Jenkins Upload、localpatchserver 镜像、Core 运行时和 LaunchShell UI 仍未实现，文档必须继续区分完成和待实现能力。
+- 资源热更新第一层协议与离线发布核心、第二层本地 Git 发布及 Jenkins Upload 入口/自动触发已经实现并通过本地测试；任务尚未部署到当前 Jenkins 实例，localpatchserver 镜像、Core 运行时和 LaunchShell UI 仍未实现，文档必须继续区分完成和待实现能力。
 
 ## 迁移边界
 

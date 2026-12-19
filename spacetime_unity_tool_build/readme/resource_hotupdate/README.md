@@ -1,6 +1,6 @@
 # 资源热更新构建与发布设计
 
-> 状态：分层实施中。第一层协议与离线发布核心、第二层 Git 仓库适配已实现；Jenkins Upload、localpatchserver、Core 运行时和 LaunchShell UI 仍未完成，不能把整体方案视为可用。
+> 状态：分层实施中。第一层协议与离线发布核心、第二层 Git 发布及 Jenkins Upload 入口/自动触发已实现；任务尚未部署到当前 Jenkins 实例，localpatchserver、Core 运行时和 LaunchShell UI 仍未完成，不能把整体方案视为可用。
 
 ## 文档索引
 
@@ -56,9 +56,11 @@
 - `src/resource_hotupdate/publisher.py`：历史清单比较、离线完整快照、来源、入口和比较状态写入。
 - `src/resource_hotupdate/git_publish.py`：固定 BuildRes 提交物化、CDN 活动版本校验、版本分配、双仓库提交推送、回读确认、状态修复，以及当前或历史同一 Upload 重试幂等且不回退入口。
 - `src/ports/git_repository.py` 与 `src/integrations/git_repository.py`：Git 分支/提交引用、隔离克隆、固定身份提交、非强制推送、有限超时和远端回读；克隆清除仓库覆盖变量、关闭行尾转换并拒绝会改写字节的 Git 属性。
+- `src/resource_hotupdate/jenkins_upload.py`、`src/resource_hotupdate/jenkins_trigger.py`、`jenkins/run_upload_res.py` 与 `jenkins/auto_upload.py`：Upload 参数解析、来源绑定、Jenkins 描述/控制台摘要、CSRF 触发和移动端资源完成后自动通知。
+- `jenkins/job_setup.py`：新增 Android、iOS 两个关闭并发的 Upload 任务预设，参数和仓库地址来自 Jenkins 参数与 `platforms.toml`。
 - `src/compatibility/file_list_dto.py` 的公开严格行工厂，供新协议复用兼容 Writer。
 
 尚未实现：
 
-- Jenkins 参数接线、平台锁、构建描述、手动 Upload 入口和凭据装配。
+- 当前 Jenkins 实例部署、真实凭据装配和端到端队列验证。
 - 后续镜像、客户端和 UI 层。
