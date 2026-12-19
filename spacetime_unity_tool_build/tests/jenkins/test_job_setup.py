@@ -78,11 +78,22 @@ def test_upload_jobs_define_identity_parameters_and_serial_execution() -> None:
         assert "<concurrentBuild>false</concurrentBuild>" in xml
         assert "<hudson.model.StringParameterDefinition>" in xml
         assert "<hudson.model.BooleanParameterDefinition>" not in xml
-        assert f"export RES_PLATFORM={platform}" in xml
+        if "<hudson.tasks.Shell>" in xml:
+            assert f"export RES_PLATFORM={platform}" in xml
+        else:
+            assert f'set "RES_PLATFORM={platform}"' in xml
         assert JOB_SETUP.UPLOAD_ENTRY_SCRIPT in xml
     assert "<defaultValue>android</defaultValue>" in android_xml
     assert "<defaultValue>ios</defaultValue>" in ios_xml
-    assert "<assignedNode>macos</assignedNode>" in ios_xml
+    assert "<assignedNode>" not in android_xml
+    assert "<assignedNode>" not in ios_xml
+    expected_upload_runner = "windows" if os.name == "nt" else "posix"
+    assert JOB_SETUP.resolve_runner(JOB_SETUP.PRESETS["android_upload"], "auto") == (
+        expected_upload_runner
+    )
+    assert JOB_SETUP.resolve_runner(JOB_SETUP.PRESETS["ios_upload"], "auto") == (
+        expected_upload_runner
+    )
 
 
 def test_upload_job_can_bind_jenkins_username_password_credentials() -> None:

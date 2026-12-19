@@ -319,6 +319,10 @@ def resolve_runner(preset: dict[str, object], requested_runner: str = "auto") ->
     if is_explicit:
         return requested_runner
 
+    # Upload 只执行 Python 与 Git，跟随控制器系统选择外壳，不依赖 iOS 构建节点。
+    if preset.get("kind") == "upload":
+        return "windows" if os.name == "nt" else "posix"
+
     platform = str(preset.get("platform", "windows"))
     if platform == "windows":
         return "windows"
@@ -401,7 +405,7 @@ def build_job_xml(
     build_kind = str(preset.get("kind", "resource"))
     build_platform = str(preset.get("platform", "windows"))
     build_runner = resolve_runner(preset, runner)
-    uses_macos_agent = build_platform == "ios"
+    uses_macos_agent = build_platform == "ios" and build_kind != "upload"
     assigned_node_xml = ""
     can_roam = "true"
     if uses_macos_agent:
