@@ -1,6 +1,6 @@
 # 资源热更新构建与发布设计
 
-> 状态：方案讨论稿，尚未进入实现。本文描述目标设计与迁移边界，不表示相关命令已经可用。
+> 状态：分层实施中。第一层协议与离线发布核心已实现，VFS 适配、GitHub/Jenkins、localpatchserver、Core 运行时和 LaunchShell UI 仍未完成，不能把整体方案视为可用。
 
 ## 文档索引
 
@@ -43,3 +43,21 @@
 ```
 
 当前 BuildRes、发布比较状态和客户端可下载对象必须分开管理。比较仓库记录上传比较数据，CDN 仓库记录完整版本快照和入口。正式发布时先保证对象和清单已经完整可用，最后再更新版本入口。任何中间步骤失败都不能让入口指向半成品版本。
+
+## 实现状态
+
+已实现：
+
+- `src/resource_hotupdate/protocol.py`：当前版本六字段清单严格约束和确定性读写。
+- `src/resource_hotupdate/layout.py`：平台、`version_N`、清单、入口和对象 URL 路径。
+- `src/resource_hotupdate/release_metadata.py`：自动、手动上传来源记录和严格 JSON 编解码。
+- `src/resource_hotupdate/snapshot.py`：BuildRes 扫描、排除、配表与依赖库 zip、完整快照和确定性压缩。
+- `src/resource_hotupdate/publisher.py`：历史清单比较、离线完整快照、来源、入口和比较状态写入。
+- `src/compatibility/file_list_dto.py` 的公开严格行工厂，供新协议复用兼容 Writer。
+
+尚未实现：
+
+- VFS Redirect 构建与依赖数据库改写适配器。
+- 平台 BuildRes、发布状态、CDN 三个 Git 目标的实际提交与推送。
+- Jenkins 参数、平台锁、构建描述、手动 Upload 和回读验证。
+- 后续镜像、客户端和 UI 层。

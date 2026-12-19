@@ -18,6 +18,7 @@
 - 第二阶段记录见 `readme/version_build/13_第二阶段领域模型与DAG实施计划.md`。
 - 第三阶段计划见 `readme/version_build/14_第三阶段兼容协议实施计划.md`。
 - 尚未实现的命令不得写入本文档或宣称可用。
+- 资源热更新第一层已经实现 `src/resource_hotupdate/` 的协议、路径、来源元数据、完整快照和离线发布核心；VFS Redirect 适配与 Git/Jenkins 发布仍未实现，文档必须继续区分完成和待实现能力。
 
 ## 迁移边界
 

@@ -177,6 +177,46 @@ class FileListRow:
         return row
 
 
+def create_file_list_row(
+    *,
+    file_name: str,
+    file_version: int,
+    file_size: int,
+    file_md5: str,
+    file_url: str,
+    subpackage_flag: int = 0,
+) -> FileListRow:
+    """通过公开协议工厂创建并校验一行六字段文件列表。
+
+    参数：
+        file_name: 客户端逻辑文件名。
+        file_version: 正 Int32 文件列表版本。
+        file_size: 非负 Int32 传输大小。
+        file_md5: 原始内容小写 MD5。
+        file_url: 非空对象 URL。
+        subpackage_flag: 非负 Int32 分包 bit flag，默认 ``0``。
+
+    返回：
+        通过严格字段校验的不可变 ``FileListRow``。
+
+    异常：
+        任一字段不满足六字段协议时抛出 ``CompatibilityError``。
+
+    约束与副作用：
+        只构造协议 DTO，不读写文件或网络。调用方仍须校验业务层的版本目录和
+        子包范围约束。
+    """
+    row = FileListRow._create(
+        file_name=file_name,
+        file_version=file_version,
+        file_size=file_size,
+        file_md5=file_md5,
+        file_url=file_url,
+        subpackage_flag=subpackage_flag,
+    )
+    return row
+
+
 def file_list_rows_from_manifest(manifest: ReleaseManifestPayload) -> tuple[FileListRow, ...]:
     """从已校验 manifest 单向生成六字段文件列表行。
 

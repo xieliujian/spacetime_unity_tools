@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from compatibility.file_list_dto import FileListRow, file_list_rows_from_manifest
+from compatibility.file_list_dto import FileListRow, create_file_list_row, file_list_rows_from_manifest
 from core.errors import CompatibilityError
 from release.entries import ReleaseObjectOrigin
 from release.snapshots import ReleaseArtifactClass, RedirectSlice, ReleaseSnapshotEntry
@@ -124,3 +124,26 @@ def test_file_list_rows_wrap_protocol_field_errors_as_compatibility_error() -> N
     )
     with pytest.raises(CompatibilityError):
         file_list_rows_from_manifest(payload)
+
+
+def test_create_file_list_row_validates_public_protocol_fields() -> None:
+    """验证公开工厂只创建通过严格字段校验的六字段协议行。"""
+    row = create_file_list_row(
+        file_name="config/item.txt",
+        file_version=7,
+        file_size=123,
+        file_md5="a" * 32,
+        file_url="version_7/config/item.txt.zip",
+        subpackage_flag=0,
+    )
+    assert row.file_name == "config/item.txt"
+    assert row.file_version == 7
+    with pytest.raises(CompatibilityError):
+        create_file_list_row(
+            file_name="../item.txt",
+            file_version=7,
+            file_size=123,
+            file_md5="a" * 32,
+            file_url="version_7/item.txt",
+            subpackage_flag=0,
+        )
