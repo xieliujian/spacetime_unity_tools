@@ -1,6 +1,6 @@
 # 资源热更新构建与发布设计
 
-> 状态：分层实施中。第一层协议与离线发布核心已实现，GitHub/Jenkins、localpatchserver、Core 运行时和 LaunchShell UI 仍未完成，不能把整体方案视为可用。
+> 状态：分层实施中。第一层协议与离线发布核心、第二层 Git 仓库适配已实现；Jenkins Upload、localpatchserver、Core 运行时和 LaunchShell UI 仍未完成，不能把整体方案视为可用。
 
 ## 文档索引
 
@@ -54,10 +54,11 @@
 - `src/resource_hotupdate/release_metadata.py`：自动、手动上传来源记录和严格 JSON 编解码。
 - `src/resource_hotupdate/snapshot.py`：BuildRes 扫描、排除、配表与依赖库 zip、完整快照和确定性压缩。
 - `src/resource_hotupdate/publisher.py`：历史清单比较、离线完整快照、来源、入口和比较状态写入。
+- `src/resource_hotupdate/git_publish.py`：固定 BuildRes 提交物化、CDN 活动版本校验、版本分配、双仓库提交推送、回读确认、状态修复，以及当前或历史同一 Upload 重试幂等且不回退入口。
+- `src/ports/git_repository.py` 与 `src/integrations/git_repository.py`：Git 分支/提交引用、隔离克隆、固定身份提交、非强制推送、有限超时和远端回读；克隆清除仓库覆盖变量、关闭行尾转换并拒绝会改写字节的 Git 属性。
 - `src/compatibility/file_list_dto.py` 的公开严格行工厂，供新协议复用兼容 Writer。
 
 尚未实现：
 
-- 平台 BuildRes、发布状态、CDN 三个 Git 目标的实际提交与推送。
-- Jenkins 参数、平台锁、构建描述、手动 Upload 和回读验证。
+- Jenkins 参数接线、平台锁、构建描述、手动 Upload 入口和凭据装配。
 - 后续镜像、客户端和 UI 层。

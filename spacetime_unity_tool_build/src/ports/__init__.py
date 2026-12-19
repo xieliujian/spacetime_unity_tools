@@ -16,6 +16,13 @@ from ports.process import (
     SecretProcessBinding,
 )
 from ports.ci import CiJobClient, CiJobHandle, CiJobRequest, CiJobState, CiJobStatus
+from ports.git_repository import (
+    GitBranchRef,
+    GitCheckout,
+    GitCommitRef,
+    GitIdentity,
+    GitRepositoryGateway,
+)
 from ports.http import (
     HttpMethod,
     HttpRequest,
@@ -52,6 +59,11 @@ __all__ = [
     "CiJobRequest",
     "CiJobState",
     "CiJobStatus",
+    "GitBranchRef",
+    "GitCheckout",
+    "GitCommitRef",
+    "GitIdentity",
+    "GitRepositoryGateway",
     "HttpMethod",
     "HttpRequest",
     "HttpResponse",

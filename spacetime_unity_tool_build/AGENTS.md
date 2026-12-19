@@ -18,7 +18,7 @@
 - 第二阶段记录见 `readme/version_build/13_第二阶段领域模型与DAG实施计划.md`。
 - 第三阶段计划见 `readme/version_build/14_第三阶段兼容协议实施计划.md`。
 - 尚未实现的命令不得写入本文档或宣称可用。
-- 资源热更新第一层已经实现 `src/resource_hotupdate/` 的协议、路径、来源元数据、完整快照和离线发布核心；Git/Jenkins 发布仍未实现，文档必须继续区分完成和待实现能力。
+- 资源热更新第一层协议与离线发布核心、第二层本地 Git 仓库适配和发布编排已经实现；Jenkins Upload、localpatchserver 镜像、Core 运行时和 LaunchShell UI 仍未实现，文档必须继续区分完成和待实现能力。
 
 ## 迁移边界
 
@@ -88,7 +88,7 @@
 - 通用 `compatibility` 层继续兼容六字段和分包字段语义。资源热更新当前协议固定 `FileSubpackID = 0`，解析和发布入口必须拒绝非零值，不能借用通用层默认值绕过约束。
 - 复用 `compatibility.file_list_*` 的严格解析和确定性输出，以及 `release.version_layout` 的 `VersionEntry`。不要修改这些通用模块来硬编码当前四个仓库路径。
 - 当前 `VersionEntry` 的客户端清单位置为 `{file_list_base_url}/version_{FileListNo}/file_list.txt.zip`。`FileSize` 表示最终传输大小，zip 对象记录 zip 大小；`FileMD5` 表示解压后原始文件 MD5。
-- 发布核心先完成纯内存、临时目录和本地 Git 仓库验证，再增加 GitHub 远端适配器。领域层通过输入数据得到版本目录、完整清单、来源元数据和比较状态，不直接执行 `git push`。
+- Git 发布由 `ports.git_repository` 契约、`integrations.git_repository` 命令行适配器和 `resource_hotupdate.git_publish` 编排组成。领域编排不直接执行 `git push`；克隆必须清除 `GIT_DIR` 等仓库覆盖变量、关闭行尾转换并拒绝会改写字节的 `eol`/`filter`/`ident` 属性。
 - 自动上传必须校验 `PLATFORM`、`RESOURCE_COMMIT`、`SOURCE_JOB` 和 `SOURCE_BUILD_NO`。领域入口不得接受仅凭 `BUILD_DEC` 推断来源的调用。
 - 发布状态和 CDN 仓库都是独立 Git 仓库。提交失败后不得宣称发布完成，也不得通过覆盖已有版本目录修复。比较状态可以从活动 CDN 清单重建，重建规则必须有测试。
 - 输出必须确定性生成：同名、同内容、同平台输入得到相同清单、元数据字节和排序。所有写入先进入暂存区，完整校验后原子替换或提交。

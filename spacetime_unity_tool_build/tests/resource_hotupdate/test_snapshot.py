@@ -128,3 +128,18 @@ def test_snapshot_refuses_to_overwrite_existing_version(tmp_path: Path) -> None:
             platform=BuildPlatform.ANDROID,
             file_list_no=7,
         )
+
+
+def test_snapshot_rejects_transfer_path_collision(tmp_path: Path) -> None:
+    """验证压缩依赖库与同名原始 zip 资源发生传输路径碰撞时失败。"""
+    source = tmp_path / "source"
+    _write(source / "assetbundledb_ui.txt", b"database")
+    _write(source / "assetbundledb_ui.txt.zip", b"raw-zip-resource")
+
+    with pytest.raises(ValueError, match="传输路径冲突"):
+        create_version_snapshot(
+            source_dir=source,
+            cdn_root=tmp_path / "cdn",
+            platform=BuildPlatform.ANDROID,
+            file_list_no=1,
+        )

@@ -5,6 +5,7 @@
 """
 
 from integrations.factory import IntegrationFactory
+from integrations.git_repository import GitCliRepository
 from integrations.http import UrllibHttpTransport
 from integrations.jenkins import JenkinsJobClient
 from integrations.process import LocalProcessRunner
@@ -19,6 +20,7 @@ __all__ = [
     "EnvironmentSecretProvider",
     "FileSystemObjectStore",
     "IntegrationFactory",
+    "GitCliRepository",
     "HttpObjectStore",
     "JenkinsJobClient",
     "LocalProcessRunner",

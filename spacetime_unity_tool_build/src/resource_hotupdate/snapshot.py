@@ -170,6 +170,7 @@ def _scan_source(source_dir: Path) -> tuple[_ScannedSource, ...]:
         只读源目录；不创建临时文件。
     """
     scanned: list[_ScannedSource] = []
+    seen_transfer_paths: set[str] = set()
     for root, directory_names, file_names in os.walk(source_dir):
         root_path = Path(root)
         directory_names[:] = sorted(
@@ -191,6 +192,9 @@ def _scan_source(source_dir: Path) -> tuple[_ScannedSource, ...]:
             logical_path = relative_path.as_posix()
             compressed = _should_compress(logical_path)
             transfer_path = logical_path + ".zip" if compressed else logical_path
+            if transfer_path in seen_transfer_paths:
+                raise ValueError(f"BuildRes 传输路径冲突: {transfer_path}")
+            seen_transfer_paths.add(transfer_path)
             file_md5 = _md5_file(file_path)
             scanned.append(
                 _ScannedSource(
