@@ -5,8 +5,8 @@
 #include <cstdio>
 #include <jni.h>
 
-// 日志 Tag 与优先级别和参考工程二进制保持一致，便于过滤原生读取日志。
-constexpr const char* LOG_TAG = "LRFile";
+// 日志 Tag 使用模块能力名，便于过滤原生资源读取日志。
+constexpr const char* LOG_TAG = "AssetFile";
 
 // 拷贝输出文件时复用固定大小栈缓冲区，避免额外堆分配。
 constexpr int COPY_BUFFER_SIZE = 16 * 1024;
@@ -15,15 +15,15 @@ constexpr int COPY_BUFFER_SIZE = 16 * 1024;
 AAssetManager* g_AssetManager = nullptr;
 
 // 原生库构建启用了隐藏可见性，显式导出 ABI 需要的符号。
-#define LRFILE_EXPORT __attribute__((visibility("default")))
+#define ASSETFILE_EXPORT __attribute__((visibility("default")))
 
 // 返回指定 APK assets 相对路径对应的文件长度，失败时返回 -1。
-extern "C" LRFILE_EXPORT int LRFile_GetAssetFileLen(const char* assetPath)
+extern "C" ASSETFILE_EXPORT int AssetFile_GetAssetFileLen(const char* assetPath)
 {
     // 路径为空或 Java 层尚未传入 AssetManager 时无法读取资源。
     if (assetPath == nullptr || g_AssetManager == nullptr)
     {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "LRFile assetManager is null");
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AssetFile assetManager is null");
         return -1;
     }
 
@@ -31,7 +31,7 @@ extern "C" LRFILE_EXPORT int LRFile_GetAssetFileLen(const char* assetPath)
     AAsset* asset = AAssetManager_open(g_AssetManager, assetPath, AASSET_MODE_UNKNOWN);
     if (asset == nullptr)
     {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "LRFile asset is null %s", assetPath);
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AssetFile asset is null %s", assetPath);
         return -1;
     }
 
@@ -42,10 +42,10 @@ extern "C" LRFILE_EXPORT int LRFile_GetAssetFileLen(const char* assetPath)
 }
 
 // 从指定偏移读取 APK assets 文件到调用方提供的非托管缓冲区。
-extern "C" LRFILE_EXPORT int LRFile_ReadAssetFile(const char* assetPath,
-                                                   void* buffer,
-                                                   int offset,
-                                                   int length)
+extern "C" ASSETFILE_EXPORT int AssetFile_ReadAssetFile(const char* assetPath,
+                                                          void* buffer,
+                                                          int offset,
+                                                          int length)
 {
     // 参数非法时与参考二进制一致，直接返回失败且不记录日志。
     if (assetPath == nullptr || buffer == nullptr || offset < 0 || length < 1)
@@ -56,7 +56,7 @@ extern "C" LRFILE_EXPORT int LRFile_ReadAssetFile(const char* assetPath,
     // JNI 初始化尚未完成时不能访问 AAssetManager。
     if (g_AssetManager == nullptr)
     {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "LRFile assetManager is null");
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AssetFile assetManager is null");
         return -1;
     }
 
@@ -64,7 +64,7 @@ extern "C" LRFILE_EXPORT int LRFile_ReadAssetFile(const char* assetPath,
     AAsset* asset = AAssetManager_open(g_AssetManager, assetPath, AASSET_MODE_UNKNOWN);
     if (asset == nullptr)
     {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "LRFile asset is null %s", assetPath);
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AssetFile asset is null %s", assetPath);
         return -1;
     }
 
@@ -77,7 +77,7 @@ extern "C" LRFILE_EXPORT int LRFile_ReadAssetFile(const char* assetPath,
     if (isLengthInvalid || isRangeOverflow)
     {
         __android_log_print(ANDROID_LOG_INFO, LOG_TAG,
-                            "LRFile overflow %s offset:%d len:%d size:%d",
+                            "AssetFile overflow %s offset:%d len:%d size:%d",
                             assetPath, offset, length, assetLength);
         AAsset_close(asset);
         return -1;
@@ -95,8 +95,8 @@ extern "C" LRFILE_EXPORT int LRFile_ReadAssetFile(const char* assetPath,
 }
 
 // 把 APK assets 文件分块复制到目标路径，任一步失败都会清理不完整输出。
-extern "C" LRFILE_EXPORT bool LRFile_CopyAssetFile(const char* assetPath,
-                                                    const char* destinationPath)
+extern "C" ASSETFILE_EXPORT bool AssetFile_CopyAssetFile(const char* assetPath,
+                                                           const char* destinationPath)
 {
     // 源路径或目标路径为空时与参考二进制一致，直接返回 false。
     if (assetPath == nullptr || destinationPath == nullptr)
@@ -107,14 +107,14 @@ extern "C" LRFILE_EXPORT bool LRFile_CopyAssetFile(const char* assetPath,
     // 未注入 AssetManager 时无法打开 APK 内资源。
     if (g_AssetManager == nullptr)
     {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "LRFile assetManager is null");
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AssetFile assetManager is null");
         return false;
     }
 
     AAsset* asset = AAssetManager_open(g_AssetManager, assetPath, AASSET_MODE_UNKNOWN);
     if (asset == nullptr)
     {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "LRFile asset is null %s", assetPath);
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AssetFile asset is null %s", assetPath);
         return false;
     }
 
@@ -122,7 +122,7 @@ extern "C" LRFILE_EXPORT bool LRFile_CopyAssetFile(const char* assetPath,
     FILE* output = fopen(destinationPath, "wb");
     if (output == nullptr)
     {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "LRFile can not open file %s",
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AssetFile can not open file %s",
                             destinationPath);
         AAsset_close(asset);
         return false;
@@ -142,7 +142,7 @@ extern "C" LRFILE_EXPORT bool LRFile_CopyAssetFile(const char* assetPath,
         // 负数表示底层读取失败，记录源路径并结束复制。
         if (readSize < 0)
         {
-            __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "LRFile read asset error %s", assetPath);
+            __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AssetFile read asset error %s", assetPath);
             isCopySucceeded = false;
             break;
         }
@@ -153,7 +153,7 @@ extern "C" LRFILE_EXPORT bool LRFile_CopyAssetFile(const char* assetPath,
         // 写入长度不一致说明磁盘空间或流状态异常，停止复制并走清理流程。
         if (!isWriteCompleted)
         {
-            __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "LRFile write file error %s",
+            __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AssetFile write file error %s",
                                 destinationPath);
             isCopySucceeded = false;
             break;
@@ -165,7 +165,7 @@ extern "C" LRFILE_EXPORT bool LRFile_CopyAssetFile(const char* assetPath,
     // 关闭输出文件失败时认为目标内容不可信，后续删除已生成文件。
     if (closeResult != 0)
     {
-        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "LRFile close file error %s",
+        __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "AssetFile close file error %s",
                             destinationPath);
         isCopySucceeded = false;
     }
@@ -181,11 +181,11 @@ extern "C" LRFILE_EXPORT bool LRFile_CopyAssetFile(const char* assetPath,
     return isCopySucceeded;
 }
 
-// Java LRFileHandler 初始化时把 AssetManager 转换为 NDK 指针并保存到全局。
-extern "C" LRFILE_EXPORT void JNICALL
-Java_com_lingren_gamety_LRFileHandler_SetAssetManager(JNIEnv* environment,
-                                                      jclass handlerClass,
-                                                      jobject assetManager)
+// Java AssetFileHandler 初始化时把 AssetManager 转换为 NDK 指针并保存到全局。
+extern "C" ASSETFILE_EXPORT void JNICALL
+Java_com_spacetime_core_AssetFileHandler_SetAssetManager(JNIEnv* environment,
+                                                          jclass handlerClass,
+                                                          jobject assetManager)
 {
     (void)handlerClass;
     g_AssetManager = AAssetManager_fromJava(environment, assetManager);
@@ -201,7 +201,7 @@ Java_com_lingren_gamety_LRFileHandler_SetAssetManager(JNIEnv* environment,
 }
 
 // 显式声明 JNI 1.4 版本，与参考工程导出符号和行为保持一致。
-extern "C" LRFILE_EXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved)
+extern "C" ASSETFILE_EXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved)
 {
     (void)vm;
     (void)reserved;

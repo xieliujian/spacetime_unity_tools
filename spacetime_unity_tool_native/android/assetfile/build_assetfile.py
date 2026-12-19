@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从源码构建 lrfile 的 Java 包装类和 Android 原生库，并部署到 Unity 工程。"""
+"""从源码构建 assetfile 的 Java 包装类和 Android 原生库，并部署到 Unity 工程。"""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ DEFAULT_ABIS = "arm64-v8a,armeabi-v7a"
 
 # 模块内源码与预编译产物目录的默认名称。
 DEFAULT_JAVA_SOURCE_DIR = "java"
-DEFAULT_NATIVE_SOURCE_FILE = "cpp/lrfile.cpp"
+DEFAULT_NATIVE_SOURCE_FILE = "cpp/assetfile.cpp"
 DEFAULT_PREBUILT_DIR = "prebuilt"
 
 # 本机 Windows 构建环境默认值，环境变量和命令行参数均可覆盖。
@@ -35,10 +35,10 @@ DEFAULT_WINDOWS_NDK_ROOT = Path("D:/UnityAndroidTools/NDK/android-ndk-r23b")
 REQUIRED_EXPORTS = frozenset(
     {
         "JNI_OnLoad",
-        "Java_com_lingren_gamety_LRFileHandler_SetAssetManager",
-        "LRFile_CopyAssetFile",
-        "LRFile_GetAssetFileLen",
-        "LRFile_ReadAssetFile",
+        "Java_com_spacetime_core_AssetFileHandler_SetAssetManager",
+        "AssetFile_CopyAssetFile",
+        "AssetFile_GetAssetFileLen",
+        "AssetFile_ReadAssetFile",
     }
 )
 
@@ -162,7 +162,7 @@ def build_java_wrapper(
         raise FileNotFoundError(f"找不到 android.jar：{android_jar}")
 
     classes_dir = build_root / "java/classes"
-    jar_file = build_root / "java/lrfile-handler.jar"
+    jar_file = build_root / "java/spacetime-assetfile-handler.jar"
     classes_dir.mkdir(parents=True, exist_ok=True)
 
     java_source_root = module_root / java_source_dir
@@ -191,7 +191,7 @@ def build_java_wrapper(
 
     jar_command = [jar_path, "cf", str(jar_file), "-C", str(classes_dir), "."]
     run_command(jar_command, "jar 打包")
-    print(f"[lrfile] 已构建 {jar_file}")
+    print(f"[assetfile] 已构建 {jar_file}")
     return jar_file
 
 
@@ -220,7 +220,7 @@ def verify_native_exports(llvm_nm_path: Path, library_path: Path, abi: str) -> N
             f"{abi} 导出符号不符合约束，缺少={missing_exports}，多余={unexpected_exports}"
         )
 
-    print(f"[lrfile] {abi} 导出符号校验通过：{len(actual_exports)} 个")
+    print(f"[assetfile] {abi} 导出符号校验通过：{len(actual_exports)} 个")
 
 
 def build_native_libraries(
@@ -303,7 +303,7 @@ def build_native_libraries(
         prebuilt_library = abi_prebuilt_dir / "libspacetime_file.so"
         shutil.copy2(built_library, prebuilt_library)
         built_libraries.append(prebuilt_library)
-        print(f"[lrfile] 已构建 {abi} -> {prebuilt_library}")
+        print(f"[assetfile] 已构建 {abi} -> {prebuilt_library}")
 
     return built_libraries
 
@@ -321,9 +321,9 @@ def deploy_artifacts(
 
     # 本次没有重新编译 Java 时不覆盖工程已有 jar。
     if built_jar is not None:
-        deployed_jar = plugins_android / "lrfile-handler.jar"
+        deployed_jar = plugins_android / "spacetime-assetfile-handler.jar"
         shutil.copy2(built_jar, deployed_jar)
-        print(f"[lrfile] 已部署 {deployed_jar}")
+        print(f"[assetfile] 已部署 {deployed_jar}")
 
     abi_directories = sorted(path for path in prebuilt_root.iterdir() if path.is_dir())
     is_prebuilt_empty = len(abi_directories) == 0
@@ -338,15 +338,15 @@ def deploy_artifacts(
             if source_file.is_file():
                 shutil.copy2(source_file, target_directory / source_file.name)
         deployed_library = target_directory / "libspacetime_file.so"
-        print(f"[lrfile] 已部署 {deployed_library}")
+        print(f"[assetfile] 已部署 {deployed_library}")
 
-    print(f"[lrfile] 完成：{project_root}")
+    print(f"[assetfile] 完成：{project_root}")
 
 
 def create_argument_parser() -> argparse.ArgumentParser:
     """创建命令行参数解析器，供 bat、sh 和 Python 直接调用共用。"""
     parser = argparse.ArgumentParser(
-        description="构建 lrfile Java 包装类与 Android 原生库，并部署到 Unity 工程"
+        description="构建 assetfile Java 包装类与 Android 原生库，并部署到 Unity 工程"
     )
     parser.add_argument("--project-root", default="", help="Unity 工程根目录")
     parser.add_argument("--android-jar", default="", help="Android SDK 的 android.jar")
@@ -376,7 +376,7 @@ def create_argument_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """命令行入口：构建、校验并部署 lrfile 产物。"""
+    """命令行入口：构建、校验并部署 assetfile 产物。"""
     parser = create_argument_parser()
     args = parser.parse_args(argv)
 
@@ -384,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     if is_all_build_skipped:
         parser.error("--skip-java 与 --skip-native 不能同时启用")
 
-    build_root = Path(tempfile.mkdtemp(prefix="lrfile-build-"))
+    build_root = Path(tempfile.mkdtemp(prefix="assetfile-build-"))
     try:
         built_jar: Path | None = None
         if not args.skip_java:
@@ -419,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
 
         return 0
     except Exception as error:  # noqa: BLE001 - CLI 边界统一转换退出码
-        print(f"[lrfile] 失败：{error}", file=sys.stderr)
+        print(f"[assetfile] 失败：{error}", file=sys.stderr)
         return 1
     finally:
         shutil.rmtree(build_root, ignore_errors=True)
