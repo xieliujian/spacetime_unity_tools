@@ -27,3 +27,28 @@ def test_env_flags_default_to_disabled(monkeypatch) -> None:
     assert config is False
     assert shader is False
     assert ui is False
+
+
+def test_shader_task_forwards_container_output_root(monkeypatch) -> None:
+    """验证资源入口默认并支持覆盖 project 容器输出根目录。"""
+    captured: list[tuple[object, list[str]]] = []
+
+    def capture_run(script: object, arguments: list[str]) -> None:
+        """记录子任务脚本与参数，避免测试实际启动 Unity。"""
+        captured.append((script, arguments))
+
+    monkeypatch.setattr(res_package, "_run", capture_run)
+
+    cases = [
+        (["--shader"], "Assets/Shaders"),
+        (["--shader", "--shader-container-root", "Assets/Shaders/Custom"], "Assets/Shaders/Custom"),
+    ]
+    for arguments, expected_root in cases:
+        captured.clear()
+        result = res_package.main(arguments)
+
+        assert result == 0
+        assert len(captured) == 1
+        assert "--shader-container-root" in captured[0][1]
+        root_index = captured[0][1].index("--shader-container-root")
+        assert captured[0][1][root_index + 1] == expected_root

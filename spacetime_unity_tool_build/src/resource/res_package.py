@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from resource.shader_package import DEFAULT_SHADER_CONTAINER_OUTPUT_ROOT
+
 TOOL_DIR = Path(__file__).resolve().parents[2]
 TRUE_VALUES = {"1", "true", "yes", "on"}
 
@@ -71,6 +73,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--commit", action="store_true", help="提交资源仓库")
     parser.add_argument("--push", action="store_true", help="推送资源仓库")
     parser.add_argument("--clear-cache", action="store_true", help="Shader 打包前清空 Unity 缓存")
+    parser.add_argument(
+        "--shader-container-root",
+        default=DEFAULT_SHADER_CONTAINER_OUTPUT_ROOT,
+        help="project 内 ShaderContainer 输出根目录，必须是 Assets 下的路径",
+    )
     args = parser.parse_args(argv)
 
     should_build_config, should_build_shader, should_build_ui = resolve_tasks(
@@ -101,7 +108,15 @@ def main(argv: list[str] | None = None) -> int:
 
         if should_build_shader:
             print("[package_res] stage=shader")
-            shader_args = ["--project", args.project, "--platform", args.platform, *shared]
+            shader_args = [
+                "--project",
+                args.project,
+                "--platform",
+                args.platform,
+                "--shader-container-root",
+                args.shader_container_root,
+                *shared,
+            ]
             if _should_clear_shader_cache(args.clear_cache):
                 shader_args.append("--clear-cache")
             _run(TOOL_DIR / "package_shader.py", shader_args)

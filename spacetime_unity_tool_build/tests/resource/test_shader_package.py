@@ -10,6 +10,7 @@ from resource.shader_package import (
     clear_shader_cache,
     default_unity_exe,
     parse_bundle_sizes,
+    resolve_shader_container_output_root,
     resolve_platform,
 )
 
@@ -51,6 +52,20 @@ def test_build_unity_command_contains_shader_arguments(tmp_path: Path) -> None:
     assert "-BUILD_SHADER" in command
     assert "BUILD_TARGET_NAME=android" in command
     assert "RES_OUT_PUT_DIR_PATH=" + str(output) in command
+    assert "SHADER_CONTAINER_OUTPUT_ROOT=Assets/Shaders" in command
+
+
+def test_resolve_shader_container_output_root_requires_assets_path() -> None:
+    """验证容器输出根目录规范化到 project 的 Assets 目录。"""
+    normalized = resolve_shader_container_output_root("Assets\\Shaders\\")
+
+    assert normalized == "Assets/Shaders"
+
+    with pytest.raises(ValueError):
+        resolve_shader_container_output_root("Packages/com.spacetime.core/Shaders")
+
+    with pytest.raises(ValueError):
+        resolve_shader_container_output_root("Assets/../Shaders")
 
 
 def test_clear_shader_cache_removes_library_cache(tmp_path: Path) -> None:

@@ -36,6 +36,7 @@ LOG_FILE_SUFFIX = "_other_shader.log"
 LOG_KEEP_COUNT = 25
 LOG_TAIL_LINES = 40
 SHADER_CACHE_PATHS = ("Library/ShaderCache", "Library/ShaderCache.db")
+DEFAULT_SHADER_CONTAINER_OUTPUT_ROOT = "Assets/Shaders"  # project 内 ShaderContainer 输出根目录
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -58,6 +59,23 @@ def resolve_platform(value: str) -> str:
     if key not in PLATFORM_NAMES:
         raise ValueError(f"不支持的平台: {value}")
     return PLATFORM_NAMES[key]
+
+
+def resolve_shader_container_output_root(value: str) -> str:
+    """校验并规范化 project 内的 ShaderContainer 输出根目录。"""
+    normalized_root = value.strip().replace("\\", "/").rstrip("/")
+    is_assets_root = normalized_root == "Assets"
+    is_assets_child = normalized_root.startswith("Assets/")
+    is_under_assets = is_assets_root or is_assets_child
+    if not is_under_assets:
+        raise ValueError(f"ShaderContainer 输出根目录必须位于 Assets 下: {value}")
+
+    path_parts = normalized_root.split("/")
+    has_invalid_part = any(part in ("", ".", "..") for part in path_parts)
+    if has_invalid_part:
+        raise ValueError(f"ShaderContainer 输出根目录包含非法路径段: {value}")
+
+    return normalized_root
 
 
 BUNDLE_NAME_PREFIX = "Bundle Name:"
@@ -173,19 +191,20 @@ def print_bundle_sizes(log_file: Path) -> None:
 
 
 def build_unity_command(
-
     unity_exe: Path,
     project_dir: Path,
     output_dir: Path,
     platform: str,
     log_file: Path,
+    shader_container_output_root: str = DEFAULT_SHADER_CONTAINER_OUTPUT_ROOT,
 ) -> list[str]:
-    """构造 Unity 批处理命令。"""
+    """构造 Unity 批处理命令，并传入 project 容器输出根目录。"""
     if not unity_exe.is_file():
         raise FileNotFoundError(unity_exe)
     if not project_dir.is_dir():
         raise FileNotFoundError(project_dir)
 
+    container_output_root = resolve_shader_container_output_root(shader_container_output_root)
     command = [
         str(unity_exe),
         "-batchmode",
@@ -199,6 +218,7 @@ def build_unity_command(
         "-BUILD_SHADER",
         "BUILD_TARGET_NAME=" + resolve_platform(platform),
         "RES_OUT_PUT_DIR_PATH=" + str(output_dir),
+        "SHADER_CONTAINER_OUTPUT_ROOT=" + container_output_root,
     ]
     return command
 
@@ -275,6 +295,7 @@ def package_shader(
     timeout: float = 3600.0,
     log_dir: Path | None = None,
     clear_cache: bool = False,
+    shader_container_output_root: str = DEFAULT_SHADER_CONTAINER_OUTPUT_ROOT,
 ) -> ShaderPackageResult:
     """运行 Unity Shader 打包，并按需提交资源仓库。"""
     active_unity = unity_exe or Path(os.environ.get("UNITY_EXE", DEFAULT_UNITY_EXE))
@@ -298,7 +319,14 @@ def package_shader(
         target_output = output_dir.resolve()
 
     target_output.mkdir(parents=True, exist_ok=True)
-    command = build_unity_command(active_unity, project_root, target_output, platform, log_file)
+    command = build_unity_command(
+        active_unity,
+        project_root,
+        target_output,
+        platform,
+        log_file,
+        shader_container_output_root,
+    )
     print("[package_shader] " + " ".join(command))
     print(f"[package_shader] Unity 日志={log_file}")
 
@@ -349,6 +377,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=3600.0, help="Unity 超时秒数")
     parser.add_argument("--log-dir", default="", help="Unity 日志目录，默认 WORKSPACE/log")
     parser.add_argument("--clear-cache", action="store_true", help="打包前清空 Unity Shader 缓存")
+    parser.add_argument(
+        "--shader-container-root",
+        default=DEFAULT_SHADER_CONTAINER_OUTPUT_ROOT,
+        help="project 内 ShaderContainer 输出根目录，必须是 Assets 下的路径",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -366,6 +399,7 @@ def main(argv: list[str] | None = None) -> int:
             timeout=args.timeout,
             log_dir=Path(args.log_dir) if args.log_dir else None,
             clear_cache=args.clear_cache,
+            shader_container_output_root=args.shader_container_root,
         )
     except Exception as error:  # noqa: BLE001 - CLI 边界统一转退出码
         print(f"[package_shader] 失败：{error}", file=sys.stderr)
