@@ -232,7 +232,7 @@ def build_native_libraries(
     abis_text: str,
     native_source_file: str,
 ) -> list[Path]:
-    """按 ABI 编译并校验 liblrfile.so，然后覆盖工具仓库 prebuilt 产物。"""
+    """按 ABI 编译并校验 libspacetime_file.so，然后覆盖工具仓库 prebuilt 产物。"""
     is_ndk_root_missing = not ndk_root.is_dir()
     if is_ndk_root_missing:
         raise FileNotFoundError(f"找不到 Android NDK：{ndk_root}")
@@ -273,7 +273,7 @@ def build_native_libraries(
 
         abi_build_dir = build_root / "native" / abi
         abi_build_dir.mkdir(parents=True, exist_ok=True)
-        built_library = abi_build_dir / "liblrfile.so"
+        built_library = abi_build_dir / "libspacetime_file.so"
 
         # 静态链接 C++ 运行库，避免额外依赖需要随包分发的 libc++_shared.so。
         compiler_command = [
@@ -287,7 +287,7 @@ def build_native_libraries(
             "-Werror",
             "-fvisibility=hidden",
             "-static-libstdc++",
-            "-Wl,-soname,liblrfile.so",
+            "-Wl,-soname,libspacetime_file.so",
             "-Wl,-s",
             str(native_source_path),
             "-llog",
@@ -295,12 +295,12 @@ def build_native_libraries(
             "-o",
             str(built_library),
         ]
-        run_command(compiler_command, f"{abi} liblrfile.so 编译")
+        run_command(compiler_command, f"{abi} libspacetime_file.so 编译")
         verify_native_exports(llvm_nm_path, built_library, abi)
 
         abi_prebuilt_dir = prebuilt_root / abi
         abi_prebuilt_dir.mkdir(parents=True, exist_ok=True)
-        prebuilt_library = abi_prebuilt_dir / "liblrfile.so"
+        prebuilt_library = abi_prebuilt_dir / "libspacetime_file.so"
         shutil.copy2(built_library, prebuilt_library)
         built_libraries.append(prebuilt_library)
         print(f"[lrfile] 已构建 {abi} -> {prebuilt_library}")
@@ -337,7 +337,7 @@ def deploy_artifacts(
         for source_file in sorted(abi_directory.iterdir()):
             if source_file.is_file():
                 shutil.copy2(source_file, target_directory / source_file.name)
-        deployed_library = target_directory / "liblrfile.so"
+        deployed_library = target_directory / "libspacetime_file.so"
         print(f"[lrfile] 已部署 {deployed_library}")
 
     print(f"[lrfile] 完成：{project_root}")
