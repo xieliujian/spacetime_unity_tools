@@ -1,6 +1,6 @@
 # 资源热更新构建与发布设计
 
-> 状态：分层实施中。第一层协议与离线发布核心已实现，VFS 适配、GitHub/Jenkins、localpatchserver、Core 运行时和 LaunchShell UI 仍未完成，不能把整体方案视为可用。
+> 状态：分层实施中。第一层协议与离线发布核心已实现，GitHub/Jenkins、localpatchserver、Core 运行时和 LaunchShell UI 仍未完成，不能把整体方案视为可用。
 
 ## 文档索引
 
@@ -16,7 +16,8 @@
 - 内网测试阶段由 `localpatchserver` 从配置的 GitHub 仓库同步资源，客户端只访问内网服务地址。
 - 正式环境可以更换发布目标和入口地址，不需要改变客户端清单协议。
 - Windows 只构建或拉取本地 `BuildRes`，不进入热更发布链路。
-- 本阶段只处理资源，包含 AssetBundle、配表、纹理、音频、视频、Shader 和 VFS 产物。
+- 本阶段只处理资源，包含 AssetBundle、配表、纹理、音频、视频、Shader 和加载依赖库。
+- 首版不启用 VFS Redirect，AssetBundle 保持构建后的独立文件，依赖数据库不改写 Redirect 行。
 - 本阶段不处理 Lua、Struct、Android Bin、Windows 补丁等代码热更。
 
 ## 明确不做
@@ -57,7 +58,6 @@
 
 尚未实现：
 
-- VFS Redirect 构建与依赖数据库改写适配器。
 - 平台 BuildRes、发布状态、CDN 三个 Git 目标的实际提交与推送。
 - Jenkins 参数、平台锁、构建描述、手动 Upload 和回读验证。
 - 后续镜像、客户端和 UI 层。
