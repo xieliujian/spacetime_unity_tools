@@ -82,6 +82,7 @@ Android 打包的 gradle 按顺序解析：导出工程里的 `gradlew`/`gradlew
 - 构建描述：提取控制台的 [结果] 行；拉取超时用兜底文案
 - 跨平台执行：Windows 任务使用批处理；iOS 任务固定使用 Shell 并锁定 `--ios-node` 指定的 macOS 节点标签（默认 `macos`）；Android 任务在 macOS/Linux 控制器上自动改用 Shell
 - APK/IPA 发布：打包成功后生成 `game_YYYY_MM_DD_HHMMSS.apk` / `.ipa`，同时写入下载站 `<下载根目录>/<platform>/<时间目录>/`，每平台保留最近 10 个版本
+- iOS Xcode 导出：`out/ios/<时间目录>/project`（以及仅导出工程模式生成的 `game_<时间目录>_xcode.zip`）同样只保留最近 10 份；设置 `IOS_XCODE_MAX_VERSIONS` 可调整数量
 - iOS 签名：默认 `IOS_SIGNING_MODE=unsigned` 生成可下载的未签名 IPA；Jenkins 注入 `IOS_TEAM_ID` 等凭据后可设置 `IOS_SIGNING_MODE=signed` 走 archive/exportArchive
 
 ## Shader 日志

@@ -9,7 +9,8 @@ archive 与 exportArchive。最终 IPA 带时间戳发布到本机下载站，�
 
 常用环境变量：
     UNITY_EXE、XCODEBUILD_EXE、IOS_SIGNING_MODE、IOS_TEAM_ID、IOS_EXPORT_METHOD、
-    IOS_PROVISIONING_PROFILE_SPECIFIER、DOWNLOAD_ROOT、DOWNLOAD_MAX_VERSIONS。
+    IOS_PROVISIONING_PROFILE_SPECIFIER、DOWNLOAD_ROOT、DOWNLOAD_MAX_VERSIONS、
+    IOS_XCODE_MAX_VERSIONS。
 """
 
 from __future__ import annotations
@@ -54,6 +55,9 @@ DEFAULT_EXPORT_METHOD = "development"
 DOWNLOAD_PUBLISHER = MODULE_DIR / "download" / "publish.rb"
 DEFAULT_DOWNLOAD_ROOT = "/Users/xieliujian/package-downloads"
 DEFAULT_DOWNLOAD_MAX_VERSIONS = "10"
+DEFAULT_IOS_XCODE_MAX_VERSIONS = "10"
+IOS_XCODE_EXPORT_DIR_PATTERN = re.compile(r"^\d{4}_\d{2}_\d{2}_\d{6}$")
+IOS_XCODE_ARCHIVE_PATTERN = re.compile(r"^game_(\d{4}_\d{2}_\d{2}_\d{6})_xcode\.zip$")
 IOS_LAUNCH_BACKGROUND_COLOR = "LaunchBackground"
 IOS_LAUNCH_WHITE_IMAGE_NAME = "LaunchWhite"
 IOS_LAUNCH_WHITE_IMAGE_FILE = "LaunchWhite.png"
@@ -123,6 +127,66 @@ def _is_enabled(env_name: str, default_value: str) -> bool:
     """读取布尔环境变量，支持 1/true/yes/on 视为开启。"""
     value = os.environ.get(env_name, default_value).strip().lower()
     return value in TRUE_VALUES
+
+
+def _read_positive_int_env(env_name: str, default_value: str) -> int:
+    """读取正整数环境变量，缺省时使用默认值。"""
+    value = os.environ.get(env_name, default_value).strip()
+    try:
+        parsed = int(value)
+    except ValueError as error:
+        raise RuntimeError(f"{env_name} 必须是正整数: {value}") from error
+    if parsed <= 0:
+        raise RuntimeError(f"{env_name} 必须是正整数: {value}")
+    return parsed
+
+
+def _prune_xcode_exports(
+    export_root: Path,
+    max_versions: int,
+    current_timestamp: str | None = None,
+) -> list[Path]:
+    """按时间戳保留最近若干份 Xcode 导出，连同 project-only 压缩包一起清理。"""
+    if max_versions <= 0:
+        raise ValueError("Xcode 导出保留数量必须大于 0")
+    is_export_root_exists = export_root.is_dir()
+    if not is_export_root_exists:
+        return []
+
+    exports: dict[str, list[Path]] = {}
+    for item in export_root.iterdir():
+        is_symlink = item.is_symlink()
+        if is_symlink:
+            continue
+        if item.is_dir():
+            is_timestamp_dir = IOS_XCODE_EXPORT_DIR_PATTERN.fullmatch(item.name) is not None
+            if is_timestamp_dir:
+                exports.setdefault(item.name, []).append(item)
+            continue
+        if not item.is_file():
+            continue
+        archive_match = IOS_XCODE_ARCHIVE_PATTERN.fullmatch(item.name)
+        if archive_match is not None:
+            exports.setdefault(archive_match.group(1), []).append(item)
+
+    timestamps = sorted(exports, reverse=True)
+    if current_timestamp is None:
+        kept_timestamps = set(timestamps[:max_versions])
+    else:
+        older_timestamps = [item for item in timestamps if item != current_timestamp]
+        kept_timestamps = {current_timestamp, *older_timestamps[: max_versions - 1]}
+
+    removed: list[Path] = []
+    for timestamp in timestamps:
+        if timestamp in kept_timestamps:
+            continue
+        for item in exports[timestamp]:
+            if item.is_dir():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
+            removed.append(item)
+    return removed
 
 
 def _ensure_xcode_ready(xcodebuild_exe: Path) -> None:
@@ -662,6 +726,9 @@ def main() -> int:
     ).strip()
 
     try:
+        xcode_max_versions = _read_positive_int_env(
+            "IOS_XCODE_MAX_VERSIONS", DEFAULT_IOS_XCODE_MAX_VERSIONS
+        )
         git_command = ["git", *github_git_config_args()]
         if os.name == "nt":
             git_command.extend(["-c", "url.https://github.com/.insteadOf=git@github.com:"])
@@ -670,6 +737,16 @@ def main() -> int:
         )
         _run(git_command, root)
         _sync_resources(root, work_root)
+
+        out_dir.mkdir(parents=True, exist_ok=True)
+        removed_xcode_exports = _prune_xcode_exports(
+            work_root / OUT_RELATIVE,
+            xcode_max_versions,
+            timestamp,
+        )
+        if removed_xcode_exports:
+            removed_names = "、".join(item.name for item in removed_xcode_exports)
+            print("[run_package_ios] 已清理旧 Xcode 导出：" + removed_names, flush=True)
 
         if project_dir.exists():
             print("[run_package_ios] 清理上次导出的 Xcode 工程 " + str(project_dir), flush=True)

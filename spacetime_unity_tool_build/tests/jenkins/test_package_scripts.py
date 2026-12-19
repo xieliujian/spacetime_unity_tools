@@ -208,6 +208,74 @@ def test_ios_ipa_names_distinguish_debug_release_and_signing_mode() -> None:
     )
 
 
+def test_ios_xcode_exports_keep_latest_versions_and_project_archives(tmp_path: Path) -> None:
+    """验证 Xcode 导出与其工程压缩包按同一时间戳限量保留，且不会误删其他文件。"""
+    export_root = tmp_path / "out" / "ios"
+    export_root.mkdir(parents=True)
+    timestamps = [f"2026_12_19_0000{index:02d}" for index in range(12)]
+    for timestamp in timestamps:
+        (export_root / timestamp / "project").mkdir(parents=True)
+    (export_root / "game_2026_12_19_000000_xcode.zip").write_bytes(b"old")
+
+    current_timestamp = "2026_12_19_235959"
+    (export_root / current_timestamp / "project").mkdir(parents=True)
+    current_archive = export_root / f"game_{current_timestamp}_xcode.zip"
+    current_archive.write_bytes(b"current")
+    unrelated_dir = export_root / "keep-me"
+    unrelated_dir.mkdir()
+    unrelated_file = export_root / "keep-me.txt"
+    unrelated_file.write_text("keep", encoding="utf-8")
+
+    removed = IOS_SCRIPT._prune_xcode_exports(
+        export_root,
+        10,
+        current_timestamp,
+    )
+
+    remaining_timestamps = sorted(
+        item.name
+        for item in export_root.iterdir()
+        if IOS_SCRIPT.IOS_XCODE_EXPORT_DIR_PATTERN.fullmatch(item.name) is not None
+    )
+    assert len(remaining_timestamps) == 10
+    assert current_timestamp in remaining_timestamps
+    assert "2026_12_19_000000" not in remaining_timestamps
+    assert "2026_12_19_000001" not in remaining_timestamps
+    assert "2026_12_19_000002" not in remaining_timestamps
+    assert not (export_root / "game_2026_12_19_000000_xcode.zip").exists()
+    assert current_archive.exists()
+    assert unrelated_dir.exists()
+    assert unrelated_file.exists()
+    assert len(removed) == 4
+
+
+def test_ios_xcode_retention_limit_rejects_non_positive_or_invalid_values(
+    monkeypatch: Any,
+) -> None:
+    """验证 Xcode 导出保留数量只接受正整数环境变量。"""
+    monkeypatch.setenv("IOS_XCODE_MAX_VERSIONS", "0")
+    invalid_zero = None
+    try:
+        IOS_SCRIPT._read_positive_int_env(
+            "IOS_XCODE_MAX_VERSIONS",
+            IOS_SCRIPT.DEFAULT_IOS_XCODE_MAX_VERSIONS,
+        )
+    except RuntimeError as error:
+        invalid_zero = error
+    assert invalid_zero is not None
+
+    monkeypatch.setenv("IOS_XCODE_MAX_VERSIONS", "invalid")
+    invalid_text = None
+    try:
+        IOS_SCRIPT._read_positive_int_env(
+            "IOS_XCODE_MAX_VERSIONS",
+            IOS_SCRIPT.DEFAULT_IOS_XCODE_MAX_VERSIONS,
+        )
+    except RuntimeError as error:
+        invalid_text = error
+    assert invalid_text is not None
+
+
 def test_ios_signed_build_enables_apple_auto_signing(
     tmp_path: Path, monkeypatch: Any
 ) -> None:
