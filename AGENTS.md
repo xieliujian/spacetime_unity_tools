@@ -7,3 +7,17 @@
 - 不再使用 `feat(...)`、`fix(...)`、`chore(...)` 这类 Conventional Commits 前缀。
 - 代码标识符、文件路径、命令和日志原文可以保持原样。
 - 不使用英文句子作为提交标题。
+
+## 资源热更新工具规则
+
+- 资源热更新设计以 `spacetime_unity_tool_build/readme/resource_hotupdate/` 为准。实现不得静默偏离文档中的仓库职责、目录布局、协议字段和发布顺序，变更方案时同步更新文档。
+- 当前测试环境使用四个资源仓库：现有 Android、iOS `BuildRes` 仓库，以及分别存放上传比较状态和 CDN 发布内容的 `spacetime_game_template_res_publish_state`、`spacetime_game_template_res_cdn`。
+- `res_android`、`res_ios` 的 `main` 保存当前平台 `BuildRes`。`res_publish_state` 保存 `android/`、`ios/` 比较基线、依赖映射和构建增量数据，只供上传器使用。`res_cdn` 保存 `{platform}/version_N` 完整快照、`versions/{platform}/entry.json` 和上传来源记录，供 `localpatchserver` 同步。
+- 每次发布形成完整 `version_N` 快照，清单中的 `FileUrl` 统一位于当前版本目录。不得把不同历史版本目录混入同一份清单。
+- Jenkins Upload 自动任务必须绑定 `RESOURCE_COMMIT`、`SOURCE_JOB`、`SOURCE_BUILD_NO`，并在拿到平台锁后检出指定提交。`BUILD_DEC` 只用于人类可读描述，不能作为快照身份。
+- 同一平台发布必须串行化。CDN 仓库是客户端版本权威来源，发布状态仓库是派生比较缓存。先提交并验证 CDN 版本和入口，再更新比较状态。
+- 上传任务必须写入 `release.json`，并在 Jenkins 描述、控制台摘要和 Git 提交正文记录平台、`FileListNo`、BuildRes SHA、来源任务、来源构建号、Upload 任务和 Upload 构建号。
+- 当前移动端只做 Android、iOS 的 CDN 资源热更包。不得实现完整离线包、`OFFLINE_FULL_RESOURCES`、子包、静默下载、低清、提审、新手、智能体积裁剪或 `BUILD_SAMPLE_PACKAGE`。
+- 当前只热更资源。不得实现 Lua、XLua、Struct、Android Bin 或 Windows Bin 等代码和原生补丁链路。Windows 只生成或拉取本地 `BuildRes`。
+- 新实现通过配置和环境变量接收仓库地址、分支、路径和凭据。禁止把账号、令牌或密钥写入源码、配置样例或日志。
+- `spacetime_unity_tool_build` 和 `spacetime_unity_tool_localpatchserver` 分别验证各自边界。单测不得访问真实 GitHub、Jenkins、CDN 或生产资源仓库。

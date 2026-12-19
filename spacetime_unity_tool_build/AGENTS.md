@@ -38,6 +38,7 @@
 - 外部系统通过 Protocol 和适配器接入。
 - 构建产物模型与发布模型必须分离。
 - 旧客户端协议只能由 `compatibility` 模块生成。
+- 资源热更新领域代码未来放入 `src/resource_hotupdate/`，不得把 Git、GitHub、Jenkins、SVN、文件系统提交或网络副作用写进纯协议和发布规划模型。
 
 ## 命名规范
 
@@ -79,6 +80,19 @@
 - Redirect 名称、偏移和长度；
 - 分包 bit flag；
 - CDN 版本目录和版本入口语义。
+
+## 资源热更新实现规则
+
+- 总体设计、目录布局、Jenkins 来源记录和验收矩阵见 `readme/resource_hotupdate/`。实现前先读对应文档，完成能力后同步更新“规划中/已实现”状态，不得把规划能力写成可用。
+- 通用 `compatibility` 层继续兼容六字段和分包字段语义。资源热更新当前协议固定 `FileSubpackID = 0`，解析和发布入口必须拒绝非零值，不能借用通用层默认值绕过约束。
+- 复用 `compatibility.file_list_*` 的严格解析和确定性输出，以及 `release.version_layout` 的 `VersionEntry`。不要修改这些通用模块来硬编码当前四个仓库路径。
+- 当前 `VersionEntry` 的客户端清单位置为 `{file_list_base_url}/version_{FileListNo}/file_list.txt.zip`。`FileSize` 表示最终传输大小，zip 对象记录 zip 大小；`FileMD5` 表示解压后原始文件 MD5。
+- 发布核心先完成纯内存、临时目录和本地 Git 仓库验证，再增加 GitHub 远端适配器。领域层通过输入数据得到版本目录、完整清单、来源元数据和比较状态，不直接执行 `git push`。
+- 自动上传必须校验 `PLATFORM`、`RESOURCE_COMMIT`、`SOURCE_JOB` 和 `SOURCE_BUILD_NO`。领域入口不得接受仅凭 `BUILD_DEC` 推断来源的调用。
+- 发布状态和 CDN 仓库都是独立 Git 仓库。提交失败后不得宣称发布完成，也不得通过覆盖已有版本目录修复。比较状态可以从活动 CDN 清单重建，重建规则必须有测试。
+- 输出必须确定性生成：同名、同内容、同平台输入得到相同清单、元数据字节和排序。所有写入先进入暂存区，完整校验后原子替换或提交。
+- 资源热更新测试使用 `tests/resource_hotupdate/` 或与现有结构一致的独立测试目录，覆盖首次发布、无变化发布、单文件变化、完整快照、非法清单、非零子包字段、来源不一致、推送失败和比较状态修复。
+- 当前只迁移资源构建、zip、VFS Redirect、六字段和增量比较相关能力。不要搬入旧 `res_controller.py` 的 Windows、低清、分包、配置内部包、代码补丁和强制整包上传分支。
 
 ## Git
 
