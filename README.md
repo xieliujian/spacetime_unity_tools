@@ -3,9 +3,9 @@ SpaceTime Unity 工具集，收纳构建、热更与配表工具
 
 | 目录 | 说明 |
 |------|------|
-| `native/android` | Android 原生插件源码、NDK 构建脚本与 Unity 预编译产物 |
 | `spacetime_unity_tool_build` | Unity 构建系统 |
 | `spacetime_unity_tool_localpatchserver` | 资源热更服务器 |
+| `spacetime_unity_tool_native` | Android 基础原生库、JNI 与 NDK 构建工具 |
 | `spacetime_unity_tool_sdk` | Android/iOS 原生 SDK 接入模块 |
 | `spacetime_unity_tool_table` | Excel 配表转换工具 |
 

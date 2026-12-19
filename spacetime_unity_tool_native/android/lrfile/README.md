@@ -1,6 +1,6 @@
 # lrfile 原生文件读取
 
-APK 内 `assets/` 的同步读取能力，供闪屏、配置和 Lua 脚本等需要即时读文件的场景使用。本模块位于 `native/android/lrfile`，原生库由 C++ 源码构建，不再只依赖参考工程复制过来的二进制。
+APK 内 `assets/` 的同步读取能力，供闪屏、配置和 Lua 脚本等需要即时读文件的场景使用。本模块位于 `spacetime_unity_tool_native/android/lrfile`，原生库由 C++ 源码构建，不再只依赖参考工程复制过来的二进制。
 
 ## 目录组成
 
