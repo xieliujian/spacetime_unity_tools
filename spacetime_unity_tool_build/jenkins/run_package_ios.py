@@ -40,22 +40,11 @@ TEMPLATE_SUBMODULES = (
     "client/spacetime_unity_packages",
 )
 UNITY_EXECUTE_METHOD = "ST.Core.PlayerBuilder.BuildIOS"
-DEFAULT_MAC_UNITY_EXE = "/Applications/Unity/Hub/Editor/2022.3.35f1/Unity.app/Contents/MacOS/Unity"
-DEFAULT_XCODEBUILD_EXE = "/usr/bin/xcodebuild"
-DEFAULT_DITTO_EXE = "/usr/bin/ditto"
 PROJECT_RELATIVE = "client/project"
 CONFIG_RELATIVE = "client/project/BuildConfig.json"
 STREAMING_RELATIVE = "client/project/Assets/StreamingAssets"
 OUT_RELATIVE = "out/ios"
-DEFAULT_RESOURCE_REPO = "https://github.com/xieliujian/spacetime_game_template_res_ios.git"
-DEFAULT_RESOURCE_DIR = "BuildRes_ios"
-DEFAULT_PRODUCT_NAME = "game"
-DEFAULT_SIGNING_MODE = "unsigned"
-DEFAULT_EXPORT_METHOD = "development"
 DOWNLOAD_PUBLISHER = MODULE_DIR / "download" / "publish.rb"
-DEFAULT_DOWNLOAD_ROOT = "/Users/xieliujian/package-downloads"
-DEFAULT_DOWNLOAD_MAX_VERSIONS = "10"
-DEFAULT_IOS_XCODE_MAX_VERSIONS = "10"
 IOS_XCODE_EXPORT_DIR_PATTERN = re.compile(r"^\d{4}_\d{2}_\d{2}_\d{6}$")
 IOS_XCODE_ARCHIVE_PATTERN = re.compile(r"^game_(\d{4}_\d{2}_\d{2}_\d{6})_xcode\.zip$")
 IOS_LAUNCH_BACKGROUND_COLOR = "LaunchBackground"
@@ -68,6 +57,22 @@ IOS_LEGACY_LAUNCH_IMAGE_PATTERN = "LaunchScreen-*.png"
 LOG_SUFFIX = "_ios.log"
 LOG_TAIL_LINES = 40
 TRUE_VALUES = {"1", "true", "yes", "on"}
+
+
+class IOSPackageDefaults:
+    """iOS 打包入口的默认参数常量。"""
+
+    MAC_UNITY_EXE = "/Applications/Unity/Hub/Editor/2022.3.35f1/Unity.app/Contents/MacOS/Unity"
+    XCODEBUILD_EXE = "/usr/bin/xcodebuild"
+    DITTO_EXE = "/usr/bin/ditto"
+    RESOURCE_REPO = "https://github.com/xieliujian/spacetime_game_template_res_ios.git"
+    RESOURCE_DIR = "BuildRes_ios"
+    PRODUCT_NAME = "game"
+    SIGNING_MODE = "unsigned"
+    EXPORT_METHOD = "development"
+    DOWNLOAD_ROOT = "/Users/xieliujian/package-downloads"
+    DOWNLOAD_MAX_VERSIONS = "10"
+    XCODE_MAX_VERSIONS = "10"
 
 
 def _find_template_root(start: Path) -> Path | None:
@@ -235,9 +240,9 @@ def _sync_resources(root: Path, work_root: Path) -> None:
     """把 iOS 资源仓库同步到工程 StreamingAssets，Unity 会把它打进 Xcode 工程。"""
     platform_settings = load_platform("ios") or {}
     resource_repo = remote_url_for_host(
-        platform_settings.get("resource_repo", DEFAULT_RESOURCE_REPO)
+        platform_settings.get("resource_repo", IOSPackageDefaults.RESOURCE_REPO)
     )
-    resource_dir_name = platform_settings.get("resource_dir", DEFAULT_RESOURCE_DIR)
+    resource_dir_name = platform_settings.get("resource_dir", IOSPackageDefaults.RESOURCE_DIR)
     resource_dir = work_root / resource_dir_name
     git_base = ["git", *github_git_config_args()]
     is_repo_exists = (resource_dir / ".git").exists()
@@ -558,7 +563,9 @@ def _build_signed_ipa(
     is_team_missing = not team_id
     if is_team_missing:
         raise RuntimeError("已签名构建必须设置 IOS_TEAM_ID")
-    export_method = os.environ.get("IOS_EXPORT_METHOD", DEFAULT_EXPORT_METHOD).strip()
+    export_method = os.environ.get(
+        "IOS_EXPORT_METHOD", IOSPackageDefaults.EXPORT_METHOD
+    ).strip()
     profile = os.environ.get("IOS_PROVISIONING_PROFILE_SPECIFIER", "").strip()
     identity = os.environ.get("IOS_CODE_SIGN_IDENTITY", "").strip()
     device_id = os.environ.get("IOS_DEVICE_ID", "").strip()
@@ -646,8 +653,10 @@ def _publish_artifact(
     is_ruby_missing = not Path(ruby_exe).is_file()
     if is_ruby_missing:
         raise RuntimeError("找不到 Ruby，无法发布 IPA 到下载站: " + ruby_exe)
-    download_root = os.environ.get("DOWNLOAD_ROOT", DEFAULT_DOWNLOAD_ROOT).strip()
-    max_versions = os.environ.get("DOWNLOAD_MAX_VERSIONS", DEFAULT_DOWNLOAD_MAX_VERSIONS).strip()
+    download_root = os.environ.get("DOWNLOAD_ROOT", IOSPackageDefaults.DOWNLOAD_ROOT).strip()
+    max_versions = os.environ.get(
+        "DOWNLOAD_MAX_VERSIONS", IOSPackageDefaults.DOWNLOAD_MAX_VERSIONS
+    ).strip()
     command = [
         ruby_exe,
         str(DOWNLOAD_PUBLISHER),
@@ -658,7 +667,7 @@ def _publish_artifact(
         "--root",
         download_root,
         "--product",
-        DEFAULT_PRODUCT_NAME,
+        IOSPackageDefaults.PRODUCT_NAME,
         "--timestamp",
         timestamp,
         "--build-number",
@@ -682,7 +691,7 @@ def main() -> int:
         _report("失败：未勾选 BUILD_IOS")
         return 1
 
-    xcodebuild_exe = Path(os.environ.get("XCODEBUILD_EXE", DEFAULT_XCODEBUILD_EXE))
+    xcodebuild_exe = Path(os.environ.get("XCODEBUILD_EXE", IOSPackageDefaults.XCODEBUILD_EXE))
     try:
         _ensure_xcode_ready(xcodebuild_exe)
     except RuntimeError as error:
@@ -699,15 +708,17 @@ def main() -> int:
     is_debug_enabled = _is_enabled("BUILD_DEBUG", "true")
     debug_value = "true" if is_debug_enabled else "false"
     build_mode = "debug" if is_debug_enabled else "release"
-    signing_mode = os.environ.get("IOS_SIGNING_MODE", DEFAULT_SIGNING_MODE).strip().lower()
+    signing_mode = os.environ.get(
+        "IOS_SIGNING_MODE", IOSPackageDefaults.SIGNING_MODE
+    ).strip().lower()
     is_signing_mode_valid = signing_mode in ("unsigned", "signed")
     if not is_signing_mode_valid:
         print(f"[run_package_ios] 不支持的 IOS_SIGNING_MODE：{signing_mode}", file=sys.stderr)
         _report("失败：IOS_SIGNING_MODE 只支持 unsigned 或 signed")
         return 1
 
-    unity_exe = Path(os.environ.get("UNITY_EXE", DEFAULT_MAC_UNITY_EXE))
-    ditto_exe = Path(os.environ.get("DITTO_EXE", DEFAULT_DITTO_EXE))
+    unity_exe = Path(os.environ.get("UNITY_EXE", IOSPackageDefaults.MAC_UNITY_EXE))
+    ditto_exe = Path(os.environ.get("DITTO_EXE", IOSPackageDefaults.DITTO_EXE))
     timestamp = datetime.now().strftime("%Y_%m_%d_%H%M%S")
     work_root = root.parent
     out_dir = work_root / OUT_RELATIVE / timestamp
@@ -727,7 +738,7 @@ def main() -> int:
 
     try:
         xcode_max_versions = _read_positive_int_env(
-            "IOS_XCODE_MAX_VERSIONS", DEFAULT_IOS_XCODE_MAX_VERSIONS
+            "IOS_XCODE_MAX_VERSIONS", IOSPackageDefaults.XCODE_MAX_VERSIONS
         )
         git_command = ["git", *github_git_config_args()]
         if os.name == "nt":

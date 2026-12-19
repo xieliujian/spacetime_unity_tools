@@ -258,7 +258,7 @@ def test_ios_xcode_retention_limit_rejects_non_positive_or_invalid_values(
     try:
         IOS_SCRIPT._read_positive_int_env(
             "IOS_XCODE_MAX_VERSIONS",
-            IOS_SCRIPT.DEFAULT_IOS_XCODE_MAX_VERSIONS,
+            IOS_SCRIPT.IOSPackageDefaults.XCODE_MAX_VERSIONS,
         )
     except RuntimeError as error:
         invalid_zero = error
@@ -269,7 +269,7 @@ def test_ios_xcode_retention_limit_rejects_non_positive_or_invalid_values(
     try:
         IOS_SCRIPT._read_positive_int_env(
             "IOS_XCODE_MAX_VERSIONS",
-            IOS_SCRIPT.DEFAULT_IOS_XCODE_MAX_VERSIONS,
+            IOS_SCRIPT.IOSPackageDefaults.XCODE_MAX_VERSIONS,
         )
     except RuntimeError as error:
         invalid_text = error
