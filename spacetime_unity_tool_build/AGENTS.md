@@ -18,7 +18,7 @@
 - 第二阶段记录见 `readme/version_build/13_第二阶段领域模型与DAG实施计划.md`。
 - 第三阶段计划见 `readme/version_build/14_第三阶段兼容协议实施计划.md`。
 - 尚未实现的命令不得写入本文档或宣称可用。
-- 资源热更新第一层协议与离线发布核心、第二层本地 Git 发布及 Jenkins Upload 已实现。当前本地 Jenkins 已部署 Android、iOS Upload 任务，Android 手动发布和自动触发已完成真实回读验收，iOS 与安全凭据模式尚未实测；localpatchserver 新版镜像、Core 运行时和 LaunchShell UI 仍未实现，文档必须继续区分完成和待实现能力。
+- 资源热更新第一层协议与离线发布核心、第二层本地 Git 发布及 Jenkins Upload、第三层 localpatchserver 新版镜像、Core 运行时与 Android 打包输入已实现。Android 手动发布、自动 Upload、Windows localpatchserver 回读及 Core 定向测试已通过；真实 Android APK 端到端更新、iOS 打包接入、Mac mini 实机与 LaunchShell UI 仍未完成，文档必须继续区分完成和待实现能力。
 
 ## 迁移边界
 
@@ -95,6 +95,7 @@
 - 发布状态和 CDN 仓库都是独立 Git 仓库。提交失败后不得宣称发布完成，也不得通过覆盖已有版本目录修复。比较状态可以从活动 CDN 清单重建，重建规则必须有测试。
 - 输出必须确定性生成：同名、同内容、同平台输入得到相同清单、元数据字节和排序。所有写入先进入暂存区，完整校验后原子替换或提交。
 - 资源热更新测试使用 `tests/resource_hotupdate/` 或与现有结构一致的独立测试目录，覆盖首次发布、无变化发布、单文件变化、增量对象目录、历史版本引用、非法清单、非零子包字段、来源不一致、推送失败和比较状态修复。
+- Android 安装包必须由 `resource_hotupdate.package_inputs` 扫描最终写入 `StreamingAssets` 的资源生成 `internal_file_list.txt` 和 `hotupdate.json`；两个文件不得进入 CDN 资源清单。打包任务必须显式接收 `RESOURCE_COMMIT`、`RESOURCE_VERSION` 和 `HOTUPDATE_ENTRY_URL`，不得静默使用资源仓库最新 `main`。资源必须通过 `git archive` 从固定提交导出到隔离目录，拒绝归档中的符号链接；旧忽略文件不得进入包，目标目录只能在导出成功后清理。入口不得包含凭据、查询或片段，Release 包只允许 HTTPS。
 - 当前只迁移资源构建、zip、六字段和增量比较相关能力。保留原始 AssetBundle 独立文件形态，不在本次资源热更链路启用 VFS Redirect，也不要搬入旧 `res_controller.py` 的 Windows、低清、分包、配置内部包、代码补丁和强制整包上传分支。
 
 ## Git

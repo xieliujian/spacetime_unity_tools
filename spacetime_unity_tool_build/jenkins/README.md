@@ -98,10 +98,18 @@ Upload 任务从 `platforms.toml` 读取 BuildRes、CDN、发布状态仓库及�
 
 Android 打包的 gradle 按顺序解析：导出工程里的 `gradlew`/`gradlew.bat`、环境变量 `GRADLE_EXE`、Windows 默认路径、PATH 上的 `gradle`。
 
+Android 打包任务额外接收以下文本参数：
+
+- `RESOURCE_COMMIT`：入包 Android BuildRes 仓库的完整 40 位 Git 提交 SHA。
+- `RESOURCE_VERSION`：入包资源对应的正 `FileListNo`，写入 `hotupdate.json`。
+- `HOTUPDATE_ENTRY_URL`：客户端可达的 `entry.json` 完整地址，例如内网 localpatchserver 地址。
+
+脚本按固定提交通过 `git archive` 导出到隔离目录，拒绝符号链接；导出成功后清空旧 `StreamingAssets` 再复制，因此工作副本的未跟踪或忽略文件不会进入 APK。随后从最终包内文件生成 `internal_file_list.txt` 和 `hotupdate.json`。`HOTUPDATE_ENTRY_URL` 不允许凭据、查询或片段，`BUILD_DEBUG=false` 的 Release 包只允许 HTTPS。三个参数缺失或非法时打包会在修改资源目录前直接失败，不会静默改用最新资源。
+
 ## 任务内容
 
 - 源码管理：模板仓库 main，检出到 src，检出阶段不递归子模块
-- 参数：资源与平台打包任务提供各自主开关；Windows 包和 Android 包额外提供默认勾选的 BUILD_DEBUG；Upload 任务提供 `PLATFORM`、`RESOURCE_COMMIT`、`SOURCE_JOB`、`SOURCE_BUILD_NO` 四个文本参数
+- 参数：资源与平台打包任务提供各自主开关；Windows 包和 Android 包额外提供默认勾选的 BUILD_DEBUG；Android 包另提供 `RESOURCE_COMMIT`、`RESOURCE_VERSION`、`HOTUPDATE_ENTRY_URL`；Upload 任务提供 `PLATFORM`、`RESOURCE_COMMIT`、`SOURCE_JOB`、`SOURCE_BUILD_NO` 四个文本参数
 - 编译宏：Windows 和 Android 包在 Unity 启动前临时写入 `Assets/csc.rsp`，Debug 包附加 `-define:DEBUG_MODE`，构建后恢复原文件
 - 构建命令：chcp 65001、设置 PYTHON_EXE、更新两个子模块、执行本目录的 run_res.py
 - 归档：Config 为 BuildRes/config/**，Shader 为 BuildRes/depend/**、BuildRes/*.txt 与 log/**
