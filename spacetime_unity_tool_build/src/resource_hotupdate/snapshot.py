@@ -21,6 +21,7 @@ from compatibility.file_list_dto import FileListRow, create_file_list_row
 from core.platforms import BuildPlatform
 
 from resource_hotupdate.layout import (
+    _validate_relative_path,
     object_url,
     version_directory_name,
     version_directory_path,
@@ -194,7 +195,7 @@ def _scan_source(source_dir: Path) -> tuple[_ScannedSource, ...]:
             relative_path = file_path.relative_to(source_dir)
             if any(part in {"", ".", ".."} for part in relative_path.parts):
                 raise ValueError(f"BuildRes 文件路径非法: {file_path}")
-            logical_path = relative_path.as_posix()
+            logical_path = _validate_relative_path(relative_path.as_posix())
             compressed = _should_compress(logical_path)
             transfer_path = logical_path + ".zip" if compressed else logical_path
             if transfer_path in seen_transfer_paths:
@@ -371,7 +372,9 @@ def _materialize_snapshot(
     snapshot_files: list[SnapshotFile] = []
     protocol_rows: list[FileListRow] = []
     previous_rows = (
-        {} if previous_file_list is None else {row.file_name: row for row in previous_file_list.rows}
+        {}
+        if previous_file_list is None
+        else {row.file_name: row for row in previous_file_list.rows}
     )
     for item in scanned_files:
         old_row = previous_rows.get(item.logical_path)

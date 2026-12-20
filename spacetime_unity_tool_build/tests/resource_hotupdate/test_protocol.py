@@ -66,6 +66,24 @@ def test_hotupdate_file_list_rejects_url_for_another_logical_file() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "name",
+    (
+        "WritingBin.txt",
+        "external_file_list.txt",
+        "config/item.hotupdate.install.tmp",
+        "ui/FOLDER.HOTUPDATE.INSTALL.TMP/asset.bundle",
+    ),
+)
+def test_hotupdate_file_list_rejects_runtime_reserved_logical_names(name: str) -> None:
+    """验证解析或构造清单时拒绝客户端事务保留的逻辑路径。"""
+    with pytest.raises(CompatibilityError):
+        HotUpdateFileList(file_list_no=7, rows=(_row(name=name),))
+    data = f"{name}\t7\t10\t{'a' * 32}\tversion_7/{name}.zip\t0\n".encode()
+    with pytest.raises(CompatibilityError):
+        HotUpdateFileList.parse(data, expected_list_version=7)
+
+
 def test_hotupdate_file_list_rejects_future_version_and_duplicate_names() -> None:
     """验证行版本不能超过清单版本且文件名不能重复。"""
     row8 = _row(version=8)

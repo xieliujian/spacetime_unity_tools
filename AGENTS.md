@@ -20,5 +20,6 @@
 - 上传任务必须写入 `release.json`，并在 Jenkins 描述、控制台摘要和 Git 提交正文记录平台、`FileListNo`、BuildRes SHA、来源任务、来源构建号、Upload 任务和 Upload 构建号。
 - 当前移动端只做 Android、iOS 的 CDN 资源热更包。不得实现完整离线包、`OFFLINE_FULL_RESOURCES`、子包、静默下载、低清、提审、新手、智能体积裁剪或 `BUILD_SAMPLE_PACKAGE`。
 - 当前只热更资源。不得实现 Lua、XLua、Struct、Android Bin 或 Windows Bin 等代码和原生补丁链路。Windows 只生成或拉取本地 `BuildRes`。
+- 工具发布端与 Core 运行时使用同一套客户端事务保留路径规则：`FileName` 首段大小写不敏感禁止 `external_file_list.txt`、`external_file_list.txt.tmp`、`WritingBin.txt`、`WritingBin.txt.tmp`，任一路径段大小写不敏感禁止以 `.hotupdate.install.tmp` 结尾。扫描必须在压缩前校验逻辑路径，清单解析和发布校验也不得放行。
 - 新实现通过配置和环境变量接收仓库地址、分支、路径和凭据。禁止把账号、令牌或密钥写入源码、配置样例或日志。
 - `spacetime_unity_tool_build` 和 `spacetime_unity_tool_localpatchserver` 分别验证各自边界。单测不得访问真实 GitHub、Jenkins、CDN 或生产资源仓库。

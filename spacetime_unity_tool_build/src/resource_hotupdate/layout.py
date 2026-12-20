@@ -12,6 +12,15 @@ from core.platforms import BuildPlatform
 
 _ALLOWED_PLATFORMS = (BuildPlatform.ANDROID, BuildPlatform.IOS)
 _INT32_MAX = 2**31 - 1
+_RESERVED_ROOT_METADATA_NAMES = frozenset(
+    {
+        "external_file_list.txt",
+        "external_file_list.txt.tmp",
+        "writingbin.txt",
+        "writingbin.txt.tmp",
+    }
+)
+_INSTALL_TEMP_SUFFIX = ".hotupdate.install.tmp"
 
 
 def _platform_name(platform: BuildPlatform) -> str:
@@ -69,7 +78,8 @@ def _validate_relative_path(path: str) -> str:
         原样返回合法路径。
 
     异常：
-        空路径、绝对路径、反斜杠、空段、点段或控制字符时抛出 ``ValueError``。
+        空路径、绝对路径、反斜杠、空段、点段、控制字符或客户端事务保留名称时
+        抛出 ``ValueError``。
 
     约束与副作用：
         纯函数，统一要求 ``/`` 分隔。
@@ -80,8 +90,13 @@ def _validate_relative_path(path: str) -> str:
         raise ValueError(f"path 必须是 POSIX 相对路径: {path!r}")
     if any(char in path for char in "\t\r\n"):
         raise ValueError("path 不得包含控制分隔符")
-    if any(segment in {"", ".", ".."} for segment in path.split("/")):
+    segments = path.split("/")
+    if any(segment in {"", ".", ".."} for segment in segments):
         raise ValueError(f"path 含非法路径段: {path!r}")
+    is_reserved_root_metadata = segments[0].casefold() in _RESERVED_ROOT_METADATA_NAMES
+    is_install_temp = any(segment.casefold().endswith(_INSTALL_TEMP_SUFFIX) for segment in segments)
+    if is_reserved_root_metadata or is_install_temp:
+        raise ValueError(f"path 使用了客户端事务保留名称: {path!r}")
     return path
 
 

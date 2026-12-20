@@ -145,6 +145,34 @@ def test_snapshot_rejects_transfer_path_collision(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "relative_path",
+    (
+        "WritingBin.txt",
+        "WritingBin.txt/ui.assetbundle",
+        "config/item.hotupdate.install.tmp",
+        "ui/FOO.HOTUPDATE.INSTALL.TMP/asset.bundle",
+    ),
+)
+def test_snapshot_rejects_runtime_reserved_logical_paths(
+    tmp_path: Path,
+    relative_path: str,
+) -> None:
+    """验证压缩后的传输后缀不能绕过 BuildRes 逻辑路径保留检查。"""
+    source = tmp_path / "source"
+    _write(source / relative_path, b"reserved-resource")
+
+    with pytest.raises(ValueError, match="保留名称"):
+        create_version_snapshot(
+            source_dir=source,
+            cdn_root=tmp_path / "cdn",
+            platform=BuildPlatform.ANDROID,
+            file_list_no=1,
+        )
+
+    assert not (tmp_path / "cdn" / "android" / "version_1").exists()
+
+
 def test_snapshot_second_version_contains_only_changed_and_added_objects(
     tmp_path: Path,
 ) -> None:

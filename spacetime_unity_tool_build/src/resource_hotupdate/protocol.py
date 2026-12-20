@@ -16,7 +16,7 @@ from compatibility.file_list_writer import LegacyFileListWriter
 from compatibility.line_endings import LineEnding
 from core.errors import CompatibilityError
 
-from resource_hotupdate.layout import version_directory_name
+from resource_hotupdate.layout import _validate_relative_path, version_directory_name
 
 _INT32_MAX = 2**31 - 1
 
@@ -36,12 +36,7 @@ def _validate_file_list_no(value: object) -> int:
     约束与副作用：
         纯函数。
     """
-    if (
-        not isinstance(value, int)
-        or isinstance(value, bool)
-        or value <= 0
-        or value > _INT32_MAX
-    ):
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0 or value > _INT32_MAX:
         raise CompatibilityError("file_list_no 必须是正 Int32")
     return value
 
@@ -84,7 +79,8 @@ class HotUpdateFileList:
         无；实例由构造或 ``parse`` 返回。
 
     异常：
-        版本、行类型、子包字段、URL 或文件版本非法时抛出 ``CompatibilityError``。
+        版本、行类型、子包字段、URL、文件版本或保留逻辑路径非法时抛出
+        ``CompatibilityError``。
 
     约束与副作用：
         不读写文件。行版本不得大于清单版本，URL 必须位于对应历史或当前版本目录。
@@ -102,6 +98,10 @@ class HotUpdateFileList:
         for row in self.rows:
             if not isinstance(row, FileListRow):
                 raise CompatibilityError("rows 的每一项必须是 FileListRow")
+            try:
+                _validate_relative_path(row.file_name)
+            except ValueError as exc:
+                raise CompatibilityError(f"file_name 非法: {exc}") from exc
             if row.file_name in seen:
                 raise CompatibilityError(f"file_name 重复: {row.file_name!r}")
             seen.add(row.file_name)
@@ -110,9 +110,7 @@ class HotUpdateFileList:
             if row.subpackage_flag != 0:
                 raise CompatibilityError("当前资源热更不支持子包，FileSubpackID 必须为 0")
             _validate_row_url(row.file_version, row.file_name, row.file_url)
-        ordered = tuple(
-            sorted(self.rows, key=lambda item: item.file_name.encode("utf-8"))
-        )
+        ordered = tuple(sorted(self.rows, key=lambda item: item.file_name.encode("utf-8")))
         object.__setattr__(self, "rows", ordered)
 
     @classmethod

@@ -31,6 +31,38 @@ def test_layout_uses_platform_version_directory_and_entry() -> None:
         version_directory_path(BuildPlatform.WINDOWS, 1)
 
 
+@pytest.mark.parametrize(
+    "path",
+    (
+        "external_file_list.txt",
+        "EXTERNAL_FILE_LIST.TXT.TMP",
+        "WritingBin.txt",
+        "writingbin.TXT.tmp",
+        "WritingBin.txt/ui.assetbundle",
+        "config/item.HOTUPDATE.INSTALL.TMP",
+        "ui/folder.hotupdate.install.tmp/asset.bundle",
+    ),
+)
+def test_object_url_rejects_runtime_reserved_paths(path: str) -> None:
+    """验证发布 URL 与 Core 使用相同的大小写不敏感保留路径规则。"""
+    with pytest.raises(ValueError, match="保留名称"):
+        object_url(BuildPlatform.ANDROID, 12, path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    (
+        "ui/WritingBin.txt",
+        "WritingBin.txt.backup",
+        "config/item.hotupdate.install.tmp.zip",
+    ),
+)
+def test_object_url_allows_non_reserved_companion_names(path: str) -> None:
+    """验证仅根目标准确元数据名和准确暂存后缀被保留，不误伤近似名称。"""
+    encoded = object_url(BuildPlatform.ANDROID, 12, path)
+    assert encoded.startswith("version_12/")
+
+
 def test_release_metadata_round_trips_automatic_source_records() -> None:
     """验证自动上传来源字段确定性输出并可严格恢复。"""
     metadata = ReleaseMetadata(
