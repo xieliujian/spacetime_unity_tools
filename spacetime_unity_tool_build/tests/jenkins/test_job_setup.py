@@ -155,7 +155,8 @@ def test_ios_package_job_uses_shell_macos_node_and_debug_parameters() -> None:
     assert "<name>BUILD_DEBUG</name>" in xml
     assert "export RES_PLATFORM=ios" in xml
     assert JOB_SETUP.IOS_ENTRY_SCRIPT in xml
-    assert "out/ios/**/*.ipa" in xml
+    assert "<artifacts>jenkins_artifacts/ios/**, log/**</artifacts>" in xml
+    assert "out/ios/**/*.ipa" not in xml
 
 
 def test_ios_signed_job_exports_apple_signing_environment() -> None:

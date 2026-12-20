@@ -44,6 +44,7 @@ PROJECT_RELATIVE = "client/project"
 CONFIG_RELATIVE = "client/project/BuildConfig.json"
 STREAMING_RELATIVE = "client/project/Assets/StreamingAssets"
 OUT_RELATIVE = "out/ios"
+JENKINS_ARTIFACTS_RELATIVE = "jenkins_artifacts/ios"
 DOWNLOAD_PUBLISHER = MODULE_DIR / "download" / "publish.rb"
 IOS_XCODE_EXPORT_DIR_PATTERN = re.compile(r"^\d{4}_\d{2}_\d{2}_\d{6}$")
 IOS_XCODE_ARCHIVE_PATTERN = re.compile(r"^game_(\d{4}_\d{2}_\d{2}_\d{6})_xcode\.zip$")
@@ -72,7 +73,7 @@ class IOSPackageDefaults:
     EXPORT_METHOD = "development"
     DOWNLOAD_ROOT = "/Users/xieliujian/package-downloads"
     DOWNLOAD_MAX_VERSIONS = "10"
-    XCODE_MAX_VERSIONS = "10"
+    XCODE_MAX_VERSIONS = "1"
 
 
 def _find_template_root(start: Path) -> Path | None:
@@ -192,6 +193,26 @@ def _prune_xcode_exports(
                 item.unlink()
             removed.append(item)
     return removed
+
+
+def _reset_artifact_staging(staging_dir: Path) -> None:
+    """清空本次 Jenkins 归档暂存目录并重新创建，避免重复归档上一轮产物。"""
+    if staging_dir.is_symlink():
+        staging_dir.unlink()
+    elif staging_dir.exists():
+        shutil.rmtree(staging_dir)
+    staging_dir.mkdir(parents=True, exist_ok=True)
+
+
+def _stage_jenkins_artifact(staging_dir: Path, artifact: Path) -> Path:
+    """把本次生成的单个 IPA 或工程压缩包复制到归档暂存目录并返回目标路径。"""
+    if not artifact.is_file():
+        raise RuntimeError(f"Jenkins 归档产物不存在：{artifact}")
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    staged_path = staging_dir / artifact.name
+    shutil.copy2(artifact, staged_path)
+    print(f"[run_package_ios] Jenkins 本次归档产物：{staged_path}", flush=True)
+    return staged_path
 
 
 def _ensure_xcode_ready(xcodebuild_exe: Path) -> None:
@@ -682,6 +703,21 @@ def _publish_artifact(
 
 def main() -> int:
     """导出 Xcode 工程、生成 IPA 并发布到本机下载站。"""
+    root = _find_template_root(MODULE_DIR)
+    if root is None:
+        print(f"[run_package_ios] 找不到模板仓库根目录，当前脚本位于 {MODULE_DIR}", file=sys.stderr)
+        _report("失败：找不到模板仓库根目录")
+        return 1
+
+    work_root = root.parent
+    artifact_staging_dir = work_root / JENKINS_ARTIFACTS_RELATIVE
+    try:
+        _reset_artifact_staging(artifact_staging_dir)
+    except OSError as error:
+        print(f"[run_package_ios] 无法清理 Jenkins 归档暂存目录：{error}", file=sys.stderr)
+        _report("失败：无法清理 Jenkins 归档暂存目录")
+        return 1
+
     if sys.platform != "darwin":
         print("[run_package_ios] iOS 打包只能在 macOS 上执行", file=sys.stderr)
         _report("失败：iOS 打包需要 macOS 节点")
@@ -699,12 +735,6 @@ def main() -> int:
         _report("失败：Xcode 命令行不可用，请检查许可和 SDK")
         return 1
 
-    root = _find_template_root(MODULE_DIR)
-    if root is None:
-        print(f"[run_package_ios] 找不到模板仓库根目录，当前脚本位于 {MODULE_DIR}", file=sys.stderr)
-        _report("失败：找不到模板仓库根目录")
-        return 1
-
     is_debug_enabled = _is_enabled("BUILD_DEBUG", "true")
     debug_value = "true" if is_debug_enabled else "false"
     build_mode = "debug" if is_debug_enabled else "release"
@@ -720,7 +750,6 @@ def main() -> int:
     unity_exe = Path(os.environ.get("UNITY_EXE", IOSPackageDefaults.MAC_UNITY_EXE))
     ditto_exe = Path(os.environ.get("DITTO_EXE", IOSPackageDefaults.DITTO_EXE))
     timestamp = datetime.now().strftime("%Y_%m_%d_%H%M%S")
-    work_root = root.parent
     out_dir = work_root / OUT_RELATIVE / timestamp
     project_dir = out_dir / "project"
     ipa_dir = out_dir / "ipa"
@@ -793,8 +822,9 @@ def main() -> int:
         is_project_only = _is_enabled("IOS_EXPORT_PROJECT_ONLY", "false")
         if is_project_only:
             archive_base = work_root / OUT_RELATIVE / f"game_{timestamp}_xcode"
-            archive_path = shutil.make_archive(str(archive_base), "zip", project_dir)
-            print("[run_package_ios] Xcode 工程已归档：" + archive_path, flush=True)
+            archive_path = Path(shutil.make_archive(str(archive_base), "zip", project_dir))
+            _stage_jenkins_artifact(artifact_staging_dir, archive_path)
+            print(f"[run_package_ios] Xcode 工程已归档：{archive_path}", flush=True)
             _report("成功：iOS Xcode 工程导出")
             return 0
 
@@ -827,6 +857,7 @@ def main() -> int:
                 xcode_log_path,
             )
 
+        _stage_jenkins_artifact(artifact_staging_dir, ipa_path)
         _publish_artifact(root, ipa_path, timestamp, build_number, variant)
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"[run_package_ios] 失败：{error}", file=sys.stderr)

@@ -116,7 +116,8 @@ Android 打包任务额外接收以下文本参数：
 - 构建描述：提取控制台的 [结果] 行；拉取超时用兜底文案
 - 跨平台执行：Windows 任务使用批处理；iOS 打包任务固定使用 Shell 并锁定 `--ios-node` 指定的 macOS 节点标签（默认 `macos`）；Android 打包任务在 macOS/Linux 控制器上自动改用 Shell；Android、iOS Upload 只执行 Python 与 Git，不锁定 macOS 节点，按 Jenkins 控制器系统选择批处理或 Shell
 - APK/IPA 发布：打包成功后生成 `game_YYYY_MM_DD_HHMMSS.apk` / `.ipa`，同时写入下载站 `<下载根目录>/<platform>/<时间目录>/`，每平台保留最近 10 个版本
-- iOS Xcode 导出：`out/ios/<时间目录>/project`（以及仅导出工程模式生成的 `game_<时间目录>_xcode.zip`）同样只保留最近 10 份；设置 `IOS_XCODE_MAX_VERSIONS` 可调整数量
+- iOS Xcode 导出：`out/ios/<时间目录>/project`（以及仅导出工程模式生成的 `game_<时间目录>_xcode.zip`）默认只保留当前构建的一份；设置 `IOS_XCODE_MAX_VERSIONS` 为正整数可调整保留数量
+- iOS Jenkins 归档：每轮先清空 `jenkins_artifacts/ios`，只暂存本次生成的 IPA 或 Xcode 工程压缩包；归档规则只扫描该目录和 `log/**`，不再扫描会保留导出工程的 `out/ios`
 - iOS 签名：默认 `IOS_SIGNING_MODE=unsigned` 生成可下载的未签名 IPA；Jenkins 注入 `IOS_TEAM_ID` 等凭据后可设置 `IOS_SIGNING_MODE=signed` 走 archive/exportArchive
 
 ## Shader 日志

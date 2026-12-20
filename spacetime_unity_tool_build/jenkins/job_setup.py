@@ -173,7 +173,7 @@ PRESETS: dict[str, dict[str, object]] = {
         "description": "iOS 包：在 macOS 节点导出 Xcode 工程并生成 IPA，自动发布到本机下载站。",
         "parameter": ("BUILD_IOS", "打 iOS 包"),
         "has_debug_parameter": True,
-        "artifacts": "out/ios/**/*.ipa, out/ios/**/*.zip, log/**",
+        "artifacts": "jenkins_artifacts/ios/**, log/**",
         "kind": "ios",
         "platform": "ios",
     },

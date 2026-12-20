@@ -462,6 +462,58 @@ def test_ios_xcode_exports_keep_latest_versions_and_project_archives(tmp_path: P
     assert len(removed) == 4
 
 
+def test_ios_xcode_exports_default_to_keeping_only_the_current_build(tmp_path: Path) -> None:
+    """验证未配置保留数量时，只保留当前构建的 Xcode 导出和工程压缩包。"""
+    export_root = tmp_path / "out" / "ios"
+    export_root.mkdir(parents=True)
+    for timestamp in ("2026_12_18_120000", "2026_12_19_193750"):
+        (export_root / timestamp / "project").mkdir(parents=True)
+        (export_root / f"game_{timestamp}_xcode.zip").write_bytes(b"old")
+    current_timestamp = "2026_12_20_180000"
+    (export_root / current_timestamp / "project").mkdir(parents=True)
+    current_archive = export_root / f"game_{current_timestamp}_xcode.zip"
+    current_archive.write_bytes(b"current")
+
+    removed = IOS_SCRIPT._prune_xcode_exports(
+        export_root,
+        int(IOS_SCRIPT.IOSPackageDefaults.XCODE_MAX_VERSIONS),
+        current_timestamp,
+    )
+
+    remaining_timestamps = sorted(
+        item.name
+        for item in export_root.iterdir()
+        if IOS_SCRIPT.IOS_XCODE_EXPORT_DIR_PATTERN.fullmatch(item.name) is not None
+    )
+    assert remaining_timestamps == [current_timestamp]
+    assert current_archive.exists()
+    assert len(removed) == 4
+
+
+def test_ios_jenkins_artifact_staging_is_reset_for_each_build(tmp_path: Path) -> None:
+    """验证每次构建先清空归档暂存目录，再只暂存本次生成的 IPA 或工程压缩包。"""
+    staging_dir = tmp_path / "jenkins_artifacts" / "ios"
+    staging_dir.mkdir(parents=True)
+    (staging_dir / "game_previous_build.ipa").write_bytes(b"previous")
+
+    IOS_SCRIPT._reset_artifact_staging(staging_dir)
+    assert list(staging_dir.iterdir()) == []
+
+    current_ipa = tmp_path / "out" / "game_current_build.ipa"
+    current_ipa.parent.mkdir(parents=True)
+    current_ipa.write_bytes(b"current-ipa")
+    current_project = tmp_path / "out" / "game_current_build_xcode.zip"
+    current_project.write_bytes(b"current-project")
+    IOS_SCRIPT._stage_jenkins_artifact(staging_dir, current_ipa)
+    IOS_SCRIPT._stage_jenkins_artifact(staging_dir, current_project)
+
+    assert sorted(item.name for item in staging_dir.iterdir()) == [
+        "game_current_build.ipa",
+        "game_current_build_xcode.zip",
+    ]
+    assert (staging_dir / current_ipa.name).read_bytes() == b"current-ipa"
+
+
 def test_ios_xcode_retention_limit_rejects_non_positive_or_invalid_values(
     monkeypatch: Any,
 ) -> None:
