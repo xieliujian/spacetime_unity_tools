@@ -1,6 +1,6 @@
 # 资源热更新构建与发布设计
 
-> 状态：分层实施中。第一层协议与离线发布核心、第二层 Git 发布及 Jenkins Upload、第三层 `localpatchserver` GitHub 镜像与 Windows 内网服务、Core 运行时、Android 打包输入和 LaunchShell 静态资源更新面板已实现，Android 手动、自动发布和本机镜像下载已完成真实回读验收；iOS、安全凭据模式、真实 Android APK 端到端更新和 Mac mini 实机仍待完成，不能把整体方案视为可用。
+> 状态：分层实施中。协议与离线发布、Git 发布及 Jenkins Upload、`localpatchserver`、Core 运行时、Android/iOS 打包输入和 LaunchShell 已实现。Android 手动/自动发布与回读、iOS `version_1` Upload、Mac mini 镜像同步及 iOS Debug 空逻辑基线的 38 个资源全量下载与重启复用已完成真机验收；安全凭据模式、真实 Android APK 端到端更新和其他异常场景仍待完成，不能把整体方案视为生产可用。
 
 ## 文档索引
 
@@ -63,5 +63,5 @@
 
 尚未实现：
 
-- iOS Upload、跨平台并发和安全凭据模式的真实验收。
-- 真实 Android APK 端到端资源更新、Mac mini 实机启动和 iOS 入口、安全凭据模式；静态面板只完成代码编译和 prefab 校验，尚未做真机视觉验收。
+- 跨平台并发、安全凭据模式和 iOS 包体 release/CDN 正式链路的真实验收。
+- 真实 Android APK 端到端资源更新、Release 包与正式 CDN、安全凭据模式；静态面板只完成代码编译和 prefab 校验，完整视觉验收仍待进行。
