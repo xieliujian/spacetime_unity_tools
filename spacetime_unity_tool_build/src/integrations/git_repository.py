@@ -9,7 +9,9 @@ from __future__ import annotations
 import os
 import math
 import re
+import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from core.errors import PublishError
@@ -23,6 +25,8 @@ from ports.git_repository import (
 
 _GIT_COMMIT_PATTERN = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 _MAX_ERROR_CHARACTERS = 1200
+_NETWORK_MAX_ATTEMPTS = 3
+_NETWORK_RETRY_DELAY_SECONDS = 1.0
 _NEUTRAL_GIT_CONFIG = (
     "-c",
     "core.autocrlf=false",
@@ -190,7 +194,7 @@ class GitCliRepository(GitRepositoryGateway):
             raise TypeError("reference 必须是 GitBranchRef")
         _validate_destination(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        clone_result = self._run_raw(
+        clone_result = self._run_network_raw(
             (
                 "clone",
                 "--quiet",
@@ -201,7 +205,8 @@ class GitCliRepository(GitRepositoryGateway):
                 "--",
                 reference.repo_url,
                 str(destination),
-            )
+            ),
+            cleanup_path=destination,
         )
         self._require_success("clone", clone_result)
         self._configure_neutral_checkout(destination)
@@ -234,7 +239,7 @@ class GitCliRepository(GitRepositoryGateway):
             raise TypeError("reference 必须是 GitCommitRef")
         _validate_destination(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        clone_result = self._run_raw(
+        clone_result = self._run_network_raw(
             (
                 "clone",
                 "--quiet",
@@ -242,7 +247,8 @@ class GitCliRepository(GitRepositoryGateway):
                 "--",
                 reference.repo_url,
                 str(destination),
-            )
+            ),
+            cleanup_path=destination,
         )
         self._require_success("clone", clone_result)
         self._configure_neutral_checkout(destination)
@@ -373,7 +379,7 @@ class GitCliRepository(GitRepositoryGateway):
         if not isinstance(reference, GitBranchRef) or reference != checkout.reference:
             raise ValueError("push reference 必须与 checkout.reference 一致")
         commit = self._current_head(checkout.root)
-        push_result = self._run_raw(
+        push_result = self._run_network_raw(
             (
                 "-C",
                 str(checkout.root),
@@ -404,7 +410,7 @@ class GitCliRepository(GitRepositoryGateway):
         if not isinstance(reference, GitBranchRef):
             raise TypeError("reference 必须是 GitBranchRef")
         expected_ref = f"refs/heads/{reference.branch}"
-        result = self._run_raw(
+        result = self._run_network_raw(
             (
                 "ls-remote",
                 "--heads",
@@ -424,6 +430,28 @@ class GitCliRepository(GitRepositoryGateway):
         if _GIT_COMMIT_PATTERN.fullmatch(commit) is None:
             raise PublishError("Git ls-remote 返回了非法提交 SHA")
         return commit
+
+    def _run_network_raw(
+        self,
+        arguments: tuple[str, ...],
+        *,
+        cleanup_path: Path | None = None,
+    ) -> subprocess.CompletedProcess[bytes]:
+        """执行有限重试的远端 Git 操作，瞬时网络失败时等待后再次尝试。"""
+        completed: subprocess.CompletedProcess[bytes] | None = None
+        for attempt in range(1, _NETWORK_MAX_ATTEMPTS + 1):
+            completed = self._run_raw(arguments)
+            if completed.returncode == 0:
+                return completed
+            if attempt >= _NETWORK_MAX_ATTEMPTS:
+                break
+            if cleanup_path is not None and cleanup_path.exists():
+                shutil.rmtree(cleanup_path, ignore_errors=True)
+            delay_seconds = _NETWORK_RETRY_DELAY_SECONDS * attempt
+            time.sleep(delay_seconds)
+
+        assert completed is not None
+        return completed
 
     def _validate_writable_checkout(self, checkout: GitCheckout) -> None:
         """确认传入对象是可提交和推送的分支检出。
