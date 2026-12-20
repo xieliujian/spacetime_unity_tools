@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import plistlib
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -66,6 +67,218 @@ dependencyResolutionManagement {
     assert first.count(ANDROID_SCRIPT.GRADLE_MIRROR_MARKER) == 2
     assert first.index(ANDROID_SCRIPT.GRADLE_MIRROR_GOOGLE) < first.index("google()")
     assert first.index(ANDROID_SCRIPT.GRADLE_MIRROR_PLUGIN) < first.index("gradlePluginPortal()")
+
+
+def _write_file(path: Path, content: bytes) -> None:
+    """写入测试文件并创建父目录。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+
+
+def _run_git(repository: Path, *arguments: str) -> str:
+    """执行 Git 命令并返回标准输出。"""
+    completed = subprocess.run(
+        ["git", "-C", str(repository), *arguments],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return completed.stdout.strip()
+
+
+def _create_resource_repository(tmp_path: Path) -> tuple[Path, str, str]:
+    """创建包含两个提交的本地 Android 资源仓库。"""
+    repository = tmp_path / "resource-source"
+    repository.mkdir()
+    _run_git(repository, "init", "-b", "main")
+    _run_git(repository, "config", "user.name", "Resource Test")
+    _run_git(repository, "config", "user.email", "resource-test@example.invalid")
+    _write_file(repository / ".gitignore", b"ignored.assetbundle\n")
+    _write_file(repository / "config/item.txt", b"version-one")
+    _write_file(repository / "ui/removed.assetbundle", b"old-bundle")
+    _run_git(repository, "add", ".")
+    _run_git(repository, "commit", "-m", "first")
+    first_commit = _run_git(repository, "rev-parse", "HEAD")
+
+    _write_file(repository / "config/item.txt", b"version-two")
+    (repository / "ui/removed.assetbundle").unlink()
+    _write_file(repository / "ui/added.assetbundle", b"new-bundle")
+    _run_git(repository, "add", "-A")
+    _run_git(repository, "commit", "-m", "second")
+    second_commit = _run_git(repository, "rev-parse", "HEAD")
+    return repository, first_commit, second_commit
+
+
+def test_android_resource_sync_materializes_exact_commit_and_removes_stale_files(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    """Android 打包必须使用明确提交并让 StreamingAssets 只反映该提交内容。"""
+    repository, first_commit, second_commit = _create_resource_repository(tmp_path)
+    root = tmp_path / "template"
+    work_root = tmp_path / "workspace"
+    root.mkdir()
+    work_root.mkdir()
+    monkeypatch.setattr(
+        ANDROID_SCRIPT,
+        "load_platform",
+        lambda platform: {"resource_repo": str(repository), "resource_dir": "BuildRes_android"},
+    )
+    monkeypatch.setattr(ANDROID_SCRIPT, "remote_url_for_host", lambda url: url)
+    monkeypatch.setattr(ANDROID_SCRIPT, "github_git_config_args", lambda: [])
+
+    ANDROID_SCRIPT._sync_resources(root, work_root, first_commit)
+    streaming = root / ANDROID_SCRIPT.STREAMING_RELATIVE
+    assert (streaming / "config/item.txt").read_bytes() == b"version-one"
+    assert (streaming / "ui/removed.assetbundle").is_file()
+    materialized = work_root / "BuildRes_android"
+    _write_file(materialized / "ignored.assetbundle", b"must-not-enter-package")
+
+    ANDROID_SCRIPT._sync_resources(root, work_root, second_commit)
+
+    assert (streaming / "config/item.txt").read_bytes() == b"version-two"
+    assert not (streaming / "ui/removed.assetbundle").exists()
+    assert (streaming / "ui/added.assetbundle").read_bytes() == b"new-bundle"
+    assert not (streaming / "ignored.assetbundle").exists()
+    assert _run_git(materialized, "rev-parse", "HEAD") == second_commit
+
+
+def test_android_resource_sync_rejects_symlink_before_replacing_package_resources(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    """固定提交包含符号链接时必须在清空目标前失败。"""
+    repository, first_commit, _ = _create_resource_repository(tmp_path)
+    blob = subprocess.run(
+        ["git", "-C", str(repository), "hash-object", "-w", "--stdin"],
+        check=True,
+        capture_output=True,
+        input=b"../outside.assetbundle",
+    ).stdout.decode("ascii").strip()
+    _run_git(
+        repository,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"120000,{blob},ui/link.assetbundle",
+    )
+    _run_git(repository, "commit", "-m", "symlink")
+    symlink_commit = _run_git(repository, "rev-parse", "HEAD")
+    root = tmp_path / "template"
+    work_root = tmp_path / "workspace"
+    root.mkdir()
+    work_root.mkdir()
+    monkeypatch.setattr(
+        ANDROID_SCRIPT,
+        "load_platform",
+        lambda platform: {"resource_repo": str(repository), "resource_dir": "BuildRes_android"},
+    )
+    monkeypatch.setattr(ANDROID_SCRIPT, "remote_url_for_host", lambda url: url)
+    monkeypatch.setattr(ANDROID_SCRIPT, "github_git_config_args", lambda: [])
+    ANDROID_SCRIPT._sync_resources(root, work_root, first_commit)
+    streaming = root / ANDROID_SCRIPT.STREAMING_RELATIVE
+
+    error = None
+    try:
+        ANDROID_SCRIPT._sync_resources(root, work_root, symlink_commit)
+    except ValueError as caught:
+        error = caught
+
+    assert error is not None
+    assert "符号链接" in str(error)
+    assert (streaming / "config/item.txt").read_bytes() == b"version-one"
+
+
+def test_android_package_reads_resource_identity_from_parameters(monkeypatch: Any) -> None:
+    """Android 打包必须从参数读取固定资源提交、版本和可配置入口。"""
+    commit = "a" * 40
+    entry_url = "http://192.168.5.62:8090/hotupdate/android/entry.json"
+    monkeypatch.setenv("RESOURCE_COMMIT", commit)
+    monkeypatch.setenv("RESOURCE_VERSION", "2")
+    monkeypatch.setenv("HOTUPDATE_ENTRY_URL", entry_url)
+
+    actual_commit, package_version, actual_entry_url = (
+        ANDROID_SCRIPT._read_package_hotupdate_inputs()
+    )
+
+    assert actual_commit == commit
+    assert package_version == 2
+    assert actual_entry_url == entry_url
+
+
+def test_android_package_rejects_missing_resource_commit(monkeypatch: Any) -> None:
+    """未提供固定资源提交时不得静默使用资源仓库最新 main。"""
+    monkeypatch.delenv("RESOURCE_COMMIT", raising=False)
+    monkeypatch.setenv("RESOURCE_VERSION", "2")
+    monkeypatch.setenv(
+        "HOTUPDATE_ENTRY_URL",
+        "http://192.168.5.62:8090/hotupdate/android/entry.json",
+    )
+
+    error = None
+    try:
+        ANDROID_SCRIPT._read_package_hotupdate_inputs()
+    except RuntimeError as caught:
+        error = caught
+
+    assert error is not None
+    assert "RESOURCE_COMMIT" in str(error)
+
+
+def test_android_package_rejects_invalid_entry_url_before_modifying_resources(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    """非法入口参数必须在任何资源目录清理前失败。"""
+    monkeypatch.setenv("RESOURCE_COMMIT", "a" * 40)
+    monkeypatch.setenv("RESOURCE_VERSION", "2")
+    monkeypatch.setenv(
+        "HOTUPDATE_ENTRY_URL",
+        "http://192.168.5.62:8090/hotupdate/android/entry.json?token=secret",
+    )
+
+    error = None
+    try:
+        ANDROID_SCRIPT._read_package_hotupdate_inputs()
+    except RuntimeError as caught:
+        error = caught
+
+    assert error is not None
+    assert "HOTUPDATE_ENTRY_URL" in str(error)
+    assert "secret" not in str(error)
+
+
+def test_android_package_release_rejects_http_entry_url() -> None:
+    """Release 包只允许 HTTPS，Debug 测试包允许内网 HTTP。"""
+    http_url = "http://192.168.5.62:8090/hotupdate/android/entry.json"
+    https_url = "https://example.invalid/hotupdate/android/entry.json"
+    error = None
+    try:
+        ANDROID_SCRIPT._validate_entry_url_for_build(http_url, False)
+    except RuntimeError as caught:
+        error = caught
+
+    assert error is not None
+    assert "HTTPS" in str(error)
+    ANDROID_SCRIPT._validate_entry_url_for_build(http_url, True)
+    ANDROID_SCRIPT._validate_entry_url_for_build(https_url, False)
+
+
+def test_android_package_writes_runtime_inputs_after_resource_sync(tmp_path: Path) -> None:
+    """Android 包必须把入口配置和最终包内清单写入 StreamingAssets。"""
+    root = tmp_path / "template"
+    streaming = root / ANDROID_SCRIPT.STREAMING_RELATIVE
+    _write_file(streaming / "ui/login.assetbundle", b"bundle-content")
+    entry_url = "http://192.168.5.62:8090/hotupdate/android/entry.json"
+
+    ANDROID_SCRIPT._write_hotupdate_runtime_inputs(root, 2, entry_url)
+
+    config = json.loads((streaming / "hotupdate.json").read_text(encoding="utf-8"))
+    assert config["entryUrl"] == entry_url
+    assert config["packageVersion"] == 2
+    manifest = (streaming / "internal_file_list.txt").read_bytes()
+    assert b"ui/login.assetbundle" in manifest
+    assert b"hotupdate.json" not in manifest
 
 
 def test_ios_project_discovery_prefers_unity_phone_project(tmp_path: Path) -> None:

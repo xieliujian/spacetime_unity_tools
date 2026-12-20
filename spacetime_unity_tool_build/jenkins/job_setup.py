@@ -117,6 +117,11 @@ PRESETS: dict[str, dict[str, object]] = {
         "description": "Android 包：构建 APK 到工作区 out/android，只在 Jenkins 归档。",
         "parameter": ("BUILD_ANDROID", "打 Android 包"),
         "has_debug_parameter": True,
+        "string_parameters": (
+            ("RESOURCE_COMMIT", "本次入包的完整 BuildRes Git 提交 SHA", ""),
+            ("RESOURCE_VERSION", "本次入包对应的正 FileListNo", ""),
+            ("HOTUPDATE_ENTRY_URL", "客户端可达的 localpatchserver entry.json 地址", ""),
+        ),
         "artifacts": "out/android/*.apk, log/**",
         "kind": "android",
         "platform": "android",
@@ -369,23 +374,26 @@ def build_string_parameter_xml(name: str, description: str, default_value: str) 
 
 def build_parameter_definitions(preset: dict[str, object]) -> str:
     """生成布尔或 Upload 文本参数定义。"""
+    string_parameter_xmls: list[str] = []
     raw_string_parameters = preset.get("string_parameters")
     if isinstance(raw_string_parameters, tuple):
         string_parameters = cast(tuple[tuple[str, str, str], ...], raw_string_parameters)
-        string_parameter_xmls: list[str] = []
         for item in string_parameters:
             name, description, default_value = item
             string_parameter_xmls.append(
                 build_string_parameter_xml(name, description, default_value)
             )
-        return "\n".join(string_parameter_xmls)
 
-    parameter_spec = cast(tuple[str, str], preset["parameter"])
-    parameter_name, parameter_description = parameter_spec
-    parameter_xmls = [build_boolean_parameter_xml(parameter_name, parameter_description)]
+    parameter_xmls: list[str] = []
+    raw_parameter = preset.get("parameter")
+    if isinstance(raw_parameter, tuple):
+        parameter_spec = cast(tuple[str, str], raw_parameter)
+        parameter_name, parameter_description = parameter_spec
+        parameter_xmls.append(build_boolean_parameter_xml(parameter_name, parameter_description))
     has_debug_parameter = preset.get("has_debug_parameter", False)
     if has_debug_parameter:
         parameter_xmls.append(build_boolean_parameter_xml("BUILD_DEBUG", "启用 Debug 构建"))
+    parameter_xmls.extend(string_parameter_xmls)
 
     parameter_definitions = "\n".join(parameter_xmls)
     return parameter_definitions

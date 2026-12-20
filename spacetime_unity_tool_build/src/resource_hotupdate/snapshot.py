@@ -43,6 +43,7 @@ _SKIPPED_FILE_NAMES = frozenset(
         ".gitmodules",
         "README.md",
         "appconfig.json",
+        "hotupdate.json",
         "internal_file_list.txt",
     }
 )

@@ -18,8 +18,11 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 MODULE_DIR = Path(__file__).resolve().parent
 BUILD_SRC = MODULE_DIR.parent / "src"
@@ -27,6 +30,10 @@ if str(BUILD_SRC) not in sys.path:
     sys.path.insert(0, str(BUILD_SRC))
 from package.csc_rsp import debug_define_response_file  # noqa: E402
 from platform_config import github_git_config_args, load_platform, remote_url_for_host  # noqa: E402
+from resource_hotupdate.package_inputs import (  # noqa: E402
+    validate_entry_url,
+    write_hotupdate_runtime_inputs,
+)
 
 TEMPLATE_SUBMODULES = (
     "client/spacetime_unity_tools",
@@ -59,6 +66,22 @@ GRADLE_MIRROR_MARKER = "// SP_GRADLE_MIRROR"
 GRADLE_MIRROR_PLUGIN = "https://maven.aliyun.com/repository/gradle-plugin"
 GRADLE_MIRROR_GOOGLE = "https://maven.aliyun.com/repository/google"
 GRADLE_MIRROR_PUBLIC = "https://maven.aliyun.com/repository/public"
+RESOURCE_COMMIT_PATTERN = re.compile(r"^[0-9a-fA-F]{40}$")
+RESOURCE_VERSION_ENV = "RESOURCE_VERSION"
+RESOURCE_COMMIT_ENV = "RESOURCE_COMMIT"
+HOTUPDATE_ENTRY_URL_ENV = "HOTUPDATE_ENTRY_URL"
+INT32_MAX = 2**31 - 1
+PACKAGE_EXCLUDED_NAMES = frozenset(
+    {
+        ".DS_Store",
+        ".git",
+        ".gitattributes",
+        ".github",
+        ".gitignore",
+        ".svn",
+        "README.md",
+    }
+)
 
 
 def _find_template_root(start: Path) -> Path | None:
@@ -170,8 +193,137 @@ def _find_release_apk(project_dir: Path) -> Path | None:
     return selected
 
 
-def _sync_resources(root: Path, work_root: Path) -> None:
-    """把 Android 资源仓库同步到工程 StreamingAssets，Unity 会把它打进 APK 的 assets 目录。"""
+def _read_package_hotupdate_inputs() -> tuple[str, int, str]:
+    """读取并校验 Android 打包所需的固定资源提交、基线和入口地址。"""
+    commit = os.environ.get(RESOURCE_COMMIT_ENV, "").strip()
+    is_commit_valid = RESOURCE_COMMIT_PATTERN.fullmatch(commit) is not None
+    if not is_commit_valid:
+        raise RuntimeError("RESOURCE_COMMIT 必须是完整 40 位 Git 提交 SHA")
+
+    version_text = os.environ.get(RESOURCE_VERSION_ENV, "").strip()
+    try:
+        package_version = int(version_text)
+    except ValueError as error:
+        raise RuntimeError("RESOURCE_VERSION 必须是正整数") from error
+    is_version_valid = 1 <= package_version <= INT32_MAX
+    if not is_version_valid or str(package_version) != version_text:
+        raise RuntimeError("RESOURCE_VERSION 必须是正整数")
+
+    entry_url = os.environ.get(HOTUPDATE_ENTRY_URL_ENV, "").strip()
+    if not entry_url:
+        raise RuntimeError("HOTUPDATE_ENTRY_URL 不能为空")
+    try:
+        entry_url = validate_entry_url(entry_url)
+    except ValueError as error:
+        raise RuntimeError("HOTUPDATE_ENTRY_URL 非法: {0}".format(error)) from error
+    return commit.lower(), package_version, entry_url
+
+
+def _run_git_output(arguments: list[str], cwd: Path) -> str:
+    """执行只读 Git 查询并返回去掉首尾空白的输出。"""
+    completed = subprocess.run(
+        arguments,
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return completed.stdout.strip()
+
+
+def _validate_entry_url_for_build(entry_url: str, is_debug_enabled: bool) -> None:
+    """Release 包只允许 HTTPS，Debug 测试包允许已配置的内网 HTTP。"""
+    scheme = urlsplit(entry_url).scheme.lower()
+    is_insecure_release = not is_debug_enabled and scheme == "http"
+    if is_insecure_release:
+        raise RuntimeError("Release 构建的 HOTUPDATE_ENTRY_URL 必须使用 HTTPS")
+
+
+def _clear_directory(directory: Path) -> None:
+    """清空打包生成的 StreamingAssets，避免旧提交资源进入内部清单。"""
+    if not directory.is_dir():
+        return
+    for item in directory.iterdir():
+        if item.is_dir() and not item.is_symlink():
+            shutil.rmtree(item)
+        else:
+            item.unlink()
+
+
+def _extract_git_archive(archive_path: Path, export_dir: Path) -> None:
+    """把 Git tar 归档安全解包到临时目录，并拒绝链接和逃逸路径。"""
+    with tarfile.open(archive_path, "r:") as archive:
+        for member in archive.getmembers():
+            member_path = PurePosixPath(member.name)
+            has_escape = (
+                member_path.is_absolute()
+                or "\\" in member.name
+                or any(part in {"", ".", ".."} for part in member_path.parts)
+            )
+            if has_escape:
+                raise ValueError("BuildRes 提交包含非法归档路径: " + member.name)
+            if member.issym() or member.islnk():
+                raise ValueError("BuildRes 提交不允许符号链接: " + member.name)
+            target_path = export_dir.joinpath(*member_path.parts)
+            if member.isdir():
+                target_path.mkdir(parents=True, exist_ok=True)
+                continue
+            if not member.isfile():
+                raise ValueError("BuildRes 提交包含不支持的归档成员: " + member.name)
+            source = archive.extractfile(member)
+            if source is None:
+                raise ValueError("BuildRes 归档成员无法读取: " + member.name)
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            with source, target_path.open("wb") as target:
+                shutil.copyfileobj(source, target)
+
+
+def _export_git_commit(
+    resource_dir: Path,
+    resource_commit: str,
+    export_root: Path,
+    git_base: list[str],
+) -> Path:
+    """从指定提交导出隔离资源树，避免工作副本未跟踪或忽略文件入包。"""
+    archive_path = export_root / "source.tar"
+    export_dir = export_root / "content"
+    export_dir.mkdir()
+    _run(
+        [
+            *git_base,
+            "-C",
+            str(resource_dir),
+            "archive",
+            "--format=tar",
+            "--output",
+            str(archive_path),
+            resource_commit,
+        ],
+        resource_dir,
+    )
+    _extract_git_archive(archive_path, export_dir)
+    return export_dir
+
+
+def _copy_exported_resources(export_dir: Path, streaming_dir: Path) -> None:
+    """只复制固定提交中的资源内容，不携带仓库说明和忽略规则文件。"""
+    for item in export_dir.iterdir():
+        if item.name in PACKAGE_EXCLUDED_NAMES:
+            continue
+        target = streaming_dir / item.name
+        if item.is_dir():
+            shutil.copytree(
+                item,
+                target,
+                dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns(*PACKAGE_EXCLUDED_NAMES),
+            )
+        else:
+            shutil.copy2(item, target)
+
+
+def _sync_resources(root: Path, work_root: Path, resource_commit: str) -> None:
+    """把指定 BuildRes 提交物化到 StreamingAssets，Unity 会把它打进 APK 的 assets 目录。"""
     platform_settings = load_platform("android") or {}
     resource_repo = remote_url_for_host(platform_settings.get("resource_repo", RESOURCE_REPO))
     resource_dir_name = platform_settings.get("resource_dir", RESOURCE_DIR_NAME)
@@ -180,23 +332,42 @@ def _sync_resources(root: Path, work_root: Path) -> None:
     is_repo_exists = (resource_dir / ".git").exists()
     if is_repo_exists:
         _run([*git_base, "-C", str(resource_dir), "fetch", "origin", "main"], resource_dir)
-        _run([*git_base, "-C", str(resource_dir), "reset", "--hard", "origin/main"], resource_dir)
     else:
         _run([*git_base, "clone", "--branch", "main", resource_repo, str(resource_dir)], work_root)
+    _run([*git_base, "-C", str(resource_dir), "checkout", "--force", resource_commit], resource_dir)
+    _run([*git_base, "-C", str(resource_dir), "clean", "-fd"], resource_dir)
+    materialized_commit = _run_git_output(
+        [*git_base, "-C", str(resource_dir), "rev-parse", "HEAD"],
+        resource_dir,
+    )
+    if materialized_commit.lower() != resource_commit.lower():
+        raise RuntimeError(
+            "Android 资源提交校验失败: {0} != {1}".format(
+                materialized_commit, resource_commit
+            )
+        )
 
     streaming_dir = root / STREAMING_RELATIVE
-    streaming_dir.mkdir(parents=True, exist_ok=True)
-    for item in resource_dir.iterdir():
-        is_git_dir = item.name == ".git"
-        if is_git_dir:
-            continue
-
-        target = streaming_dir / item.name
-        if item.is_dir():
-            shutil.copytree(item, target, dirs_exist_ok=True)
-        else:
-            shutil.copy2(item, target)
+    with tempfile.TemporaryDirectory(prefix=resource_dir_name + ".export-", dir=work_root) as temp_root:
+        export_dir = _export_git_commit(
+            resource_dir, resource_commit, Path(temp_root), git_base
+        )
+        streaming_dir.mkdir(parents=True, exist_ok=True)
+        _clear_directory(streaming_dir)
+        _copy_exported_resources(export_dir, streaming_dir)
     print("[run_package_android] 资源已同步到 " + str(streaming_dir), flush=True)
+
+
+def _write_hotupdate_runtime_inputs(root: Path, package_version: int, entry_url: str) -> None:
+    """把热更运行配置和最终包内清单写入 StreamingAssets。"""
+    streaming_dir = root / STREAMING_RELATIVE
+    write_hotupdate_runtime_inputs(streaming_dir, package_version, entry_url)
+    print(
+        "[run_package_android] 已生成 hotupdate.json 与 internal_file_list.txt，基线 {0}".format(
+            package_version
+        ),
+        flush=True,
+    )
 
 
 def _default_unity_exe() -> str:
@@ -376,6 +547,14 @@ def main() -> int:
     target_arch = os.environ.get("ANDROID_ARCH", DEFAULT_ARCH).strip()
 
     try:
+        resource_commit, package_version, entry_url = _read_package_hotupdate_inputs()
+        _validate_entry_url_for_build(entry_url, is_debug_enabled)
+        print(
+            "[run_package_android] 固定资源提交={0}，基线={1}，入口={2}".format(
+                resource_commit, package_version, entry_url
+            ),
+            flush=True,
+        )
         git_command = ["git", *github_git_config_args()]
         if os.name == "nt":
             git_command.extend(["-c", "url.https://github.com/.insteadOf=git@github.com:"])
@@ -384,7 +563,8 @@ def main() -> int:
         )
         _run(git_command, root)
 
-        _sync_resources(root, work_root)
+        _sync_resources(root, work_root, resource_commit)
+        _write_hotupdate_runtime_inputs(root, package_version, entry_url)
 
         if project_dir.exists():
             print("[run_package_android] 清理上次导出的工程 " + str(project_dir), flush=True)
@@ -435,7 +615,7 @@ def main() -> int:
             gradle_env["JAVA_HOME"] = java_home
         print("[run_package_android] gradle={0}，JAVA_HOME={1}".format(gradle_command, java_home), flush=True)
         _run([gradle_command, GRADLE_TASK], project_dir, gradle_env)
-    except (subprocess.CalledProcessError, RuntimeError) as error:
+    except (subprocess.CalledProcessError, RuntimeError, ValueError) as error:
         print(f"[run_package_android] 失败：{error}", file=sys.stderr)
         _print_log_tail(log_path)
         _report("失败：Android 打包，原因见控制台")

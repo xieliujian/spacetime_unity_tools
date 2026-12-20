@@ -198,6 +198,19 @@ def test_android_package_job_uses_posix_shell_without_macos_node_restriction() -
     assert JOB_SETUP.ANDROID_ENTRY_SCRIPT in xml
 
 
+def test_android_package_job_binds_resource_inputs() -> None:
+    """Android 打包任务必须显式传入资源提交、版本和内网入口地址。"""
+    xml = JOB_SETUP.build_job_xml(
+        JOB_SETUP.PRESETS["android_pkg"], "C:/Python310/python.exe", "windows", "macos"
+    )
+
+    for parameter_name in ("RESOURCE_COMMIT", "RESOURCE_VERSION", "HOTUPDATE_ENTRY_URL"):
+        assert f"<name>{parameter_name}</name>" in xml
+    assert "<name>BUILD_ANDROID</name>" in xml
+    assert "<name>BUILD_DEBUG</name>" in xml
+    assert "<hudson.model.StringParameterDefinition>" in xml
+
+
 def test_runner_selection_respects_fixed_platforms() -> None:
     """验证 Windows 任务始终用批处理、iOS 始终用 Shell、Android 随宿主系统选择。"""
     assert JOB_SETUP.resolve_runner(JOB_SETUP.PRESETS["windows"], "auto") == "windows"
