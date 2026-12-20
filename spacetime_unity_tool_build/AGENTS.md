@@ -18,7 +18,7 @@
 - 第二阶段记录见 `readme/version_build/13_第二阶段领域模型与DAG实施计划.md`。
 - 第三阶段计划见 `readme/version_build/14_第三阶段兼容协议实施计划.md`。
 - 尚未实现的命令不得写入本文档或宣称可用。
-- 资源热更新第一层协议与离线发布核心、第二层本地 Git 发布及 Jenkins Upload、第三层 localpatchserver 新版镜像、Core 运行时与 Android 打包输入已实现。Android 手动发布、自动 Upload、Windows localpatchserver 回读及 Core 定向测试已通过；真实 Android APK 端到端更新、iOS 打包接入、Mac mini 实机与 LaunchShell UI 仍未完成，文档必须继续区分完成和待实现能力。
+- 资源热更新第一层协议与离线发布核心、第二层本地 Git 发布及 Jenkins Upload、第三层 localpatchserver 新版镜像、Core 运行时、Android 打包输入和 LaunchShell 静态资源更新面板已实现。Android 手动发布、自动 Upload、Windows localpatchserver 回读及 Core 定向测试已通过；真实 Android APK 端到端更新、iOS 打包接入和 Mac mini 实机仍未完成，文档必须继续区分完成和待实现能力。
 
 ## 迁移边界
 
