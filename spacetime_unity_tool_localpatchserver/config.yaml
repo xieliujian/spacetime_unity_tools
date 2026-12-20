@@ -1,6 +1,8 @@
 server:
-  port: 8080
-  patch_server_url: "http://localhost:8080"
+  listen: "0.0.0.0"
+  port: 8090
+  patch_server_url: "http://localhost:8090"
+  public_base_url: "auto"
 
 auth:
   api_key: "dev-api-key-change-in-production"
@@ -8,3 +10,14 @@ auth:
 storage:
   data_dir: "./data"
   max_upload_size_mb: 500
+
+hot_update:
+  enabled: true
+  repository_url: "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
+  branch: "main"
+  platform_paths: ["android", "ios"]
+  versions_path: "versions"
+  cache_dir: "./cache/hotupdate"
+  sync_on_start: true
+  poll_interval_seconds: 30
+  keep_last_good: true
