@@ -1,7 +1,7 @@
 """资源热更新六字段文件列表的当前协议封装。
 
 复用 ``compatibility`` 的严格解析、Writer 和 DTO，在其上增加当前热更范围的约束：
-所有行版本必须等于当前 FileListNo，所有 URL 位于当前 ``version_N`` 目录，
+清单顶层表示当前 FileListNo，每一行可引用不晚于当前版本的历史对象目录，
 ``FileSubpackID`` 必须固定为 ``0``。
 """
 
@@ -46,11 +46,11 @@ def _validate_file_list_no(value: object) -> int:
     return value
 
 
-def _validate_current_url(file_list_no: int, file_name: str, file_url: str) -> None:
-    """校验对象 URL 对应当前版本和逻辑文件路径。
+def _validate_row_url(file_version: int, file_name: str, file_url: str) -> None:
+    """校验对象 URL 对应该行的持久化版本和逻辑文件路径。
 
     参数：
-        file_list_no: 当前列表版本。
+        file_version: 该行最后一次新增或变化时的版本。
         file_name: 已通过通用协议校验的逻辑文件名。
         file_url: 待校验的相对 URL。
 
@@ -58,17 +58,17 @@ def _validate_current_url(file_list_no: int, file_name: str, file_url: str) -> N
         无。
 
     异常：
-        不是当前文件原始路径或 zip 路径时抛出 ``CompatibilityError``。
+        不是该行版本目录中的原始路径或 zip 路径时抛出 ``CompatibilityError``。
 
     约束与副作用：
         纯内存校验，不访问网络。
     """
-    directory_name = version_directory_name(file_list_no)
+    directory_name = version_directory_name(file_version)
     raw_url = quote(f"{directory_name}/{file_name}", safe="/")
     allowed_urls = (raw_url, raw_url + ".zip")
     if file_url not in allowed_urls:
         raise CompatibilityError(
-            f"file_url 与当前 FileName 不匹配: expected {allowed_urls!r}, got {file_url!r}"
+            f"file_url 与 FileVersion/FileName 不匹配: expected {allowed_urls!r}, got {file_url!r}"
         )
 
 
@@ -87,7 +87,7 @@ class HotUpdateFileList:
         版本、行类型、子包字段、URL 或文件版本非法时抛出 ``CompatibilityError``。
 
     约束与副作用：
-        不读写文件。所有行必须来自同一当前版本目录且不分包。
+        不读写文件。行版本不得大于清单版本，URL 必须位于对应历史或当前版本目录。
     """
 
     file_list_no: int
@@ -105,11 +105,11 @@ class HotUpdateFileList:
             if row.file_name in seen:
                 raise CompatibilityError(f"file_name 重复: {row.file_name!r}")
             seen.add(row.file_name)
-            if row.file_version != version:
-                raise CompatibilityError("每一行的 file_version 必须等于 file_list_no")
+            if row.file_version > version:
+                raise CompatibilityError("file_version 不得大于清单 file_list_no")
             if row.subpackage_flag != 0:
                 raise CompatibilityError("当前资源热更不支持子包，FileSubpackID 必须为 0")
-            _validate_current_url(version, row.file_name, row.file_url)
+            _validate_row_url(row.file_version, row.file_name, row.file_url)
         ordered = tuple(
             sorted(self.rows, key=lambda item: item.file_name.encode("utf-8"))
         )
@@ -140,7 +140,6 @@ class HotUpdateFileList:
         version = _validate_file_list_no(expected_list_version)
         parsed_rows = LegacyFileListParser(LineEnding.LF).parse(
             data,
-            expected_list_version=version,
         )
         rows = tuple(
             create_file_list_row(

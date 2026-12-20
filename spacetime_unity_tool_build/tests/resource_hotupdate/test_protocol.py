@@ -1,4 +1,4 @@
-"""验证资源热更新协议只接受当前完整版本目录清单。"""
+"""验证资源热更新协议接受指向历史增量目录的完整清单。"""
 
 import pytest
 
@@ -25,14 +25,17 @@ def _row(
     )
 
 
-def test_hotupdate_file_list_round_trips_current_version_rows() -> None:
-    """验证当前版本六字段清单可确定性写入并严格解析。"""
-    file_list = HotUpdateFileList(file_list_no=7, rows=(_row(),))
+def test_hotupdate_file_list_round_trips_mixed_incremental_version_rows() -> None:
+    """验证完整清单可同时引用历史对象和当前新增对象。"""
+    historical = _row(name="audio/login.bank", version=6, url="version_6/audio/login.bank")
+    current = _row()
+    file_list = HotUpdateFileList(file_list_no=7, rows=(historical, current))
     encoded = file_list.to_bytes()
     assert encoded.endswith(b"\n")
     parsed = HotUpdateFileList.parse(encoded, expected_list_version=7)
     assert parsed == file_list
     assert parsed.to_bytes() == encoded
+    assert [row.file_version for row in parsed.rows] == [6, 7]
 
 
 def test_hotupdate_file_list_rejects_nonzero_subpackage_flag() -> None:
@@ -44,11 +47,14 @@ def test_hotupdate_file_list_rejects_nonzero_subpackage_flag() -> None:
         HotUpdateFileList.parse(data, expected_list_version=7)
 
 
-def test_hotupdate_file_list_rejects_historical_or_foreign_urls() -> None:
-    """验证当前快照不得混用历史目录或其他版本目录。"""
-    for url in ("version_6/config/item.txt.zip", "other/config/item.txt.zip"):
+def test_hotupdate_file_list_rejects_foreign_url_directory() -> None:
+    """验证对象 URL 只能指向该行 FileVersion 对应的目录。"""
+    for url in ("other/config/item.txt.zip",):
         with pytest.raises(CompatibilityError):
             HotUpdateFileList(file_list_no=7, rows=(_row(url=url),))
+    mismatched = _row(version=6, url="version_7/config/item.txt.zip")
+    with pytest.raises(CompatibilityError):
+        HotUpdateFileList(file_list_no=7, rows=(mismatched,))
 
 
 def test_hotupdate_file_list_rejects_url_for_another_logical_file() -> None:
@@ -60,11 +66,11 @@ def test_hotupdate_file_list_rejects_url_for_another_logical_file() -> None:
         )
 
 
-def test_hotupdate_file_list_rejects_wrong_version_and_duplicate_names() -> None:
-    """验证解析时文件版本必须统一且文件名不能重复。"""
-    row6 = _row(version=6)
+def test_hotupdate_file_list_rejects_future_version_and_duplicate_names() -> None:
+    """验证行版本不能超过清单版本且文件名不能重复。"""
+    row8 = _row(version=8)
     with pytest.raises(CompatibilityError):
-        HotUpdateFileList(file_list_no=7, rows=(row6,))
+        HotUpdateFileList(file_list_no=7, rows=(row8,))
     data = (
         b"config/item.txt\t7\t10\t"
         + b"a" * 32

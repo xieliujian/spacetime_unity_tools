@@ -1,4 +1,4 @@
-"""验证第一层离线发布的完整快照、比较结果和来源记录。"""
+"""验证第一层离线增量发布、比较结果和来源记录。"""
 
 import hashlib
 import json
@@ -64,14 +64,15 @@ def _metadata() -> ReleaseMetadata:
     )
 
 
-def test_offline_publish_writes_complete_version_entry_and_state(tmp_path: Path) -> None:
-    """验证离线发布写完整快照、来源、入口、状态和精确变化摘要。"""
+def test_offline_publish_writes_incremental_version_entry_and_state(tmp_path: Path) -> None:
+    """验证离线发布只写变化对象并在完整清单中复用历史行。"""
     source = tmp_path / "build-res"
     _write(source / "config/item.txt", b"new-config")
     _write(source / "ui/login.assetbundle", b"bundle-content")
     _write(source / "audio/new.bank", b"new")
     cdn_root = tmp_path / "cdn"
     state_root = tmp_path / "state"
+    _write(cdn_root / "android/version_6/ui/login.assetbundle", b"bundle-content")
 
     result = publish_offline(
         OfflinePublishRequest(
@@ -85,13 +86,18 @@ def test_offline_publish_writes_complete_version_entry_and_state(tmp_path: Path)
 
     version_dir = cdn_root / "android" / "version_7"
     assert result.version_dir == version_dir
-    assert (version_dir / "ui/login.assetbundle").read_bytes() == b"bundle-content"
+    assert not (version_dir / "ui/login.assetbundle").exists()
     assert (version_dir / "audio/new.bank").read_bytes() == b"new"
     assert not (version_dir / "audio/old.bank").exists()
     assert result.changes.added == ("audio/new.bank",)
     assert result.changes.changed == ("config/item.txt",)
     assert result.changes.unchanged == ("ui/login.assetbundle",)
     assert result.changes.removed == ("audio/old.bank",)
+    manifest_rows = {row.file_name: row for row in result.snapshot.manifest.rows}
+    assert manifest_rows["ui/login.assetbundle"].file_version == 6
+    assert manifest_rows["ui/login.assetbundle"].file_url == "version_6/ui/login.assetbundle"
+    assert manifest_rows["config/item.txt"].file_version == 7
+    assert manifest_rows["config/item.txt"].file_url == "version_7/config/item.txt.zip"
 
     metadata_bytes = (version_dir / "release.json").read_bytes()
     assert ReleaseMetadata.from_json_bytes(metadata_bytes) == _metadata()

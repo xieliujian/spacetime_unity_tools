@@ -1,4 +1,4 @@
-"""使用临时本地 bare Git 仓库验证资源热更完整发布的仓库编排。"""
+"""使用临时本地 bare Git 仓库验证资源热更增量版本发布的仓库编排。"""
 
 from __future__ import annotations
 
@@ -188,7 +188,7 @@ class _AdvancingGateway:
         checkout: GitCheckout,
         relative_paths: tuple[str, ...],
         message: str,
-    ) -> str:
+    ) -> str | None:
         """委托真实适配器创建本地提交。"""
         return self._inner.commit_paths(checkout, relative_paths, message)
 
@@ -265,8 +265,8 @@ def test_git_publish_first_release_pushes_complete_cdn_and_state(tmp_path: Path)
     assert "Upload 构建：2770" in commit_message
 
 
-def test_git_publish_uses_next_complete_snapshot_and_repairs_state(tmp_path: Path) -> None:
-    """验证后续发布递增版本、保留旧快照，并以 CDN 活动清单修复错误比较状态。"""
+def test_git_publish_uses_incremental_version_and_repairs_state(tmp_path: Path) -> None:
+    """验证后续发布只写变化对象、复用历史行并修复错误比较状态。"""
     buildres = _create_repository(
         tmp_path,
         "android",
@@ -313,6 +313,16 @@ def test_git_publish_uses_next_complete_snapshot_and_repairs_state(tmp_path: Pat
         "show",
         "main:android/version_1/config/item.txt.zip",
     )
+    assert _git_text(cdn.bare, "ls-tree", "--name-only", "main:android/version_2") == (
+        "audio\nconfig\nfile_list.txt.zip\nrelease.json"
+    )
+    manifest_rows = {row.file_name: row for row in result.manifest.rows}
+    assert manifest_rows["ui/login.assetbundle"].file_version == 1
+    assert manifest_rows["ui/login.assetbundle"].file_url == (
+        "version_1/ui/login.assetbundle"
+    )
+    assert manifest_rows["config/item.txt"].file_version == 2
+    assert manifest_rows["audio/new.bank"].file_version == 2
     state_manifest = _git_bytes(
         state.bare,
         "show",
@@ -332,6 +342,8 @@ def test_git_adapter_rejects_non_fast_forward_push_without_overwrite(tmp_path: P
     _write_files(second.root, {"second.txt": b"second"})
     first_commit = gateway.commit_paths(first, ("first.txt",), "[热更] 第一个并发提交")
     second_commit = gateway.commit_paths(second, ("second.txt",), "[热更] 第二个并发提交")
+    assert first_commit is not None
+    assert second_commit is not None
 
     gateway.push(first, reference)
     with pytest.raises(PublishError, match="push"):
@@ -340,6 +352,22 @@ def test_git_adapter_rejects_non_fast_forward_push_without_overwrite(tmp_path: P
     assert second_commit != first_commit
     assert gateway.remote_head(reference) == first_commit
     assert _head(remote) == first_commit
+
+
+def test_git_adapter_commit_paths_returns_none_without_content_difference(
+    tmp_path: Path,
+) -> None:
+    """验证提交路径没有差异时返回 None 且不产生空提交。"""
+    remote = _create_repository(tmp_path, "noop", {"file.txt": b"same"})
+    reference = GitBranchRef(str(remote.bare.resolve()), "main")
+    gateway = _gateway()
+    before = _head(remote)
+    checkout = gateway.checkout_branch(reference, tmp_path / "noop-checkout")
+
+    commit = gateway.commit_paths(checkout, ("file.txt",), "[热更] 无变化提交")
+
+    assert commit is None
+    assert _head(remote) == before
 
 
 def test_git_adapter_checkout_preserves_protocol_lf_bytes(
@@ -429,7 +457,7 @@ def test_git_publish_reports_partial_when_state_push_is_rejected(tmp_path: Path)
     assert entry["file_list_no"] == 1
 
 
-def test_git_publish_unchanged_upload_still_creates_new_complete_version(
+def test_git_publish_unchanged_upload_creates_manifest_only_version(
     tmp_path: Path,
 ) -> None:
     """验证内容完全相同的手动 Upload 仍分配新版本并复用未变化对象。"""
@@ -476,11 +504,9 @@ def test_git_publish_unchanged_upload_still_creates_new_complete_version(
     assert second.changes.changed == ()
     assert second.changes.removed == ()
     assert second.changes.unchanged == ("ui/login.assetbundle",)
-    assert _git_bytes(
-        cdn.bare,
-        "show",
-        "main:ios/version_2/ui/login.assetbundle",
-    ) == b"bundle-content"
+    assert _git_text(cdn.bare, "ls-tree", "--name-only", "main:ios/version_2") == (
+        "file_list.txt.zip\nrelease.json"
+    )
     assert _git_bytes(
         cdn.bare,
         "show",
@@ -499,6 +525,8 @@ def test_git_publish_unchanged_upload_still_creates_new_complete_version(
         _git_bytes(cdn.bare, "show", "main:versions/ios/entry.json")
     )
     assert active_entry["file_list_no"] == 2
+    assert second.manifest.rows[0].file_version == 1
+    assert second.manifest.rows[0].file_url == "version_1/ui/login.assetbundle"
 
 
 def test_git_publish_retry_same_upload_repairs_state_without_new_version(

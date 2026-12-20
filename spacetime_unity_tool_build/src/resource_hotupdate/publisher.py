@@ -1,8 +1,8 @@
 """资源热更新第一层离线发布用例。
 
-本模块读取固定 BuildRes，生成完整 version_N 快照，写入来源元数据和版本入口，并把
-当前完整清单更新到发布状态目录。它只执行本地文件操作，不调用 Git 推送、GitHub、
-Jenkins 或真实 CDN，供领域测试和后续 Git 适配器共同复用。
+本模块读取固定 BuildRes，生成增量 version_N 对象目录和完整清单，写入来源元数据和
+版本入口，并把当前完整清单更新到发布状态目录。它只执行本地文件操作，不调用 Git
+推送、GitHub、Jenkins 或真实 CDN，供领域测试和后续 Git 适配器共同复用。
 """
 
 from __future__ import annotations
@@ -59,7 +59,7 @@ class OfflinePublishResult:
 
     @property
     def version_dir(self) -> Path:
-        """返回本次创建的完整版本目录。"""
+        """返回本次创建的增量对象版本目录。"""
         return self.snapshot.version_dir
 
 
@@ -80,7 +80,7 @@ def compare_file_lists(
         类型非法时抛出 ``TypeError``。
 
     约束与副作用：
-        纯内存计算；MD5 相同视为未变化，URL 统一属于当前版本但不算变化。
+        纯内存计算；MD5 相同视为未变化，历史或当前 FileUrl 不参与变化判定。
     """
     if previous is not None and not isinstance(previous, HotUpdateFileList):
         raise TypeError("previous 必须是 HotUpdateFileList 或 None")
@@ -180,7 +180,7 @@ def publish_offline(request: OfflinePublishRequest) -> OfflinePublishResult:
         request: 固定 BuildRes、来源元数据、目标仓库根和上一比较基线。
 
     返回：
-        完整版本目录、入口、比较状态和变化摘要。
+        增量版本目录、完整清单、入口、比较状态和变化摘要。
 
     异常：
         请求非法、版本目录已存在、比较基线不连续或文件写入失败时抛出标准异常。
@@ -188,7 +188,7 @@ def publish_offline(request: OfflinePublishRequest) -> OfflinePublishResult:
     约束与副作用：
         写入 ``cdn_root/{platform}/version_N``、``cdn_root/versions/{platform}/
         entry.json`` 和 ``state_root/{platform}/server_file_list.txt``。新版本目录
-        完整生成并写入来源后才切换入口，最后更新比较状态。
+        只写入新增或变化对象并生成完整清单后才切换入口，最后更新比较状态。
     """
     _validate_request(request)
     metadata = request.metadata
@@ -205,6 +205,7 @@ def publish_offline(request: OfflinePublishRequest) -> OfflinePublishResult:
         cdn_root=request.cdn_root,
         platform=metadata.platform,
         file_list_no=metadata.file_list_no,
+        previous_file_list=request.previous_file_list,
     )
     changes = compare_file_lists(request.previous_file_list, snapshot.manifest)
     metadata_file = snapshot.version_dir / "release.json"

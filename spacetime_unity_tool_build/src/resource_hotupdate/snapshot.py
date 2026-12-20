@@ -1,8 +1,9 @@
-"""从平台 BuildRes 生成不可变的完整 version_N 发布快照。
+"""从平台 BuildRes 生成不可变的增量 version_N 发布目录。
 
 本模块扫描已经固定的 BuildRes 目录，按当前规则压缩配表和依赖库，计算传输大小与
-原始文件 MD5，写出完整资源目录和 ``file_list.txt.zip``。它不连接 Git、Jenkins、
-GitHub 或 CDN；所有写入只发生在调用方指定的 CDN 根目录内。
+原始文件 MD5，只把新增或变化的资源写入 ``version_N``，未变化行继续引用历史目录，
+并生成包含全部当前资源的 ``file_list.txt.zip``。它不连接 Git、Jenkins、GitHub 或
+CDN；所有写入只发生在调用方指定的 CDN 根目录内。
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import hashlib
 import os
 import shutil
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -47,18 +49,21 @@ _SKIPPED_FILE_NAMES = frozenset(
 
 @dataclass(frozen=True, slots=True)
 class SnapshotFile:
-    """完整版本快照中的一个最终发布对象。"""
+    """当前完整清单中的一个资源及其实际对象版本来源。"""
 
     logical_path: str
     transfer_path: str
     file_size: int
     file_md5: str
     compressed: bool
+    file_version: int
+    file_url: str
+    reused: bool
 
 
 @dataclass(frozen=True, slots=True)
 class PreparedVersionSnapshot:
-    """已写入 CDN 根目录并通过一致性构造的完整版本快照。"""
+    """已写入 CDN 根目录的增量版本目录与当前完整清单。"""
 
     platform: BuildPlatform
     file_list_no: int
@@ -277,19 +282,81 @@ def _write_zip_bytes(target_path: Path, member_name: str, data: bytes) -> None:
         archive.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
 
 
+def _validate_reused_object(
+    cdn_root: Path,
+    platform: BuildPlatform,
+    row: FileListRow,
+    transfer_path: str,
+    compressed: bool,
+) -> None:
+    """验证未变化行引用的历史对象存在且大小、原始 MD5 正确。
+
+    参数：
+        cdn_root: CDN 仓库检出根目录。
+        platform: Android 或 iOS。
+        row: 上一清单中复用的协议行。
+        transfer_path: 该行历史传输相对路径。
+        compressed: 该传输对象是否为单成员 zip。
+
+    返回：
+        无。
+
+    异常：
+        历史对象缺失、类型非法、大小错误或 MD5 不匹配时抛出 ``ValueError``。
+
+    约束与副作用：
+        只读历史版本对象；历史对象缺失时禁止生成引用它的新清单。
+    """
+    relative_version = f"{platform.value}/{version_directory_name(row.file_version)}"
+    object_path = cdn_root / relative_version / transfer_path
+    if object_path.is_symlink() or not object_path.is_file():
+        raise ValueError(f"历史对象不存在或不是普通文件: {row.file_url}")
+    actual_size = object_path.stat().st_size
+    if actual_size != row.file_size:
+        raise ValueError(f"历史对象大小不匹配: {row.file_url}")
+    digest = hashlib.md5()
+    if compressed:
+        try:
+            with zipfile.ZipFile(object_path, mode="r") as archive:
+                members = archive.infolist()
+                if len(members) != 1 or members[0].filename != row.file_name:
+                    raise ValueError(f"历史对象 zip 成员不匹配: {row.file_url}")
+                with archive.open(members[0], mode="r") as stream:
+                    while True:
+                        block = stream.read(_COPY_BUFFER_SIZE)
+                        if not block:
+                            break
+                        digest.update(block)
+        except (OSError, EOFError, RuntimeError, zipfile.BadZipFile, zlib.error) as exc:
+            raise ValueError(f"历史对象 zip 无法读取: {row.file_url}") from exc
+    else:
+        with object_path.open("rb") as stream:
+            while True:
+                block = stream.read(_COPY_BUFFER_SIZE)
+                if not block:
+                    break
+                digest.update(block)
+    if digest.hexdigest() != row.file_md5:
+        raise ValueError(f"历史对象 MD5 不匹配: {row.file_url}")
+
+
 def _materialize_snapshot(
     scanned_files: tuple[_ScannedSource, ...],
     staging_dir: Path,
+    cdn_root: Path,
     platform: BuildPlatform,
     file_list_no: int,
+    previous_file_list: HotUpdateFileList | None,
 ) -> tuple[tuple[SnapshotFile, ...], HotUpdateFileList]:
-    """把扫描结果写入暂存版本目录并生成当前完整清单。
+    """只把变化对象写入暂存目录并生成引用历史对象的完整清单。
 
     参数：
         scanned_files: 已排序的扫描文件。
         staging_dir: 空的版本暂存目录。
+        cdn_root: 含历史对象目录的 CDN 工作副本根。
         platform: Android 或 iOS。
         file_list_no: 当前正 Int32 版本号。
+        previous_file_list: 上一完整清单；首次发布为 ``None``。
 
     返回：
         最终对象描述和经过严格校验的 ``HotUpdateFileList``。
@@ -298,11 +365,44 @@ def _materialize_snapshot(
         复制、压缩、校验或清单生成失败时抛出标准异常。
 
     约束与副作用：
-        只在 staging_dir 下写入内容；不修改源 BuildRes。
+        只在 staging_dir 下写入新增或变化对象；不复制未变化历史对象，也不修改源
+        BuildRes。
     """
     snapshot_files: list[SnapshotFile] = []
     protocol_rows: list[FileListRow] = []
+    previous_rows = (
+        {} if previous_file_list is None else {row.file_name: row for row in previous_file_list.rows}
+    )
     for item in scanned_files:
+        old_row = previous_rows.get(item.logical_path)
+        if old_row is not None and old_row.file_md5 == item.file_md5:
+            compressed_transfer = item.logical_path + ".zip"
+            compressed_url = object_url(platform, old_row.file_version, compressed_transfer)
+            old_compressed = old_row.file_url == compressed_url
+            old_transfer = compressed_transfer if old_compressed else item.logical_path
+            if old_transfer == item.transfer_path:
+                _validate_reused_object(
+                    cdn_root,
+                    platform,
+                    old_row,
+                    old_transfer,
+                    old_compressed,
+                )
+                protocol_rows.append(old_row)
+                snapshot_files.append(
+                    SnapshotFile(
+                        logical_path=item.logical_path,
+                        transfer_path=old_transfer,
+                        file_size=old_row.file_size,
+                        file_md5=old_row.file_md5,
+                        compressed=old_compressed,
+                        file_version=old_row.file_version,
+                        file_url=old_row.file_url,
+                        reused=True,
+                    )
+                )
+                continue
+
         target_path = staging_dir / item.transfer_path
         target_path.parent.mkdir(parents=True, exist_ok=True)
         if item.compressed:
@@ -328,6 +428,9 @@ def _materialize_snapshot(
                 file_size=transfer_size,
                 file_md5=item.file_md5,
                 compressed=item.compressed,
+                file_version=file_list_no,
+                file_url=file_url,
+                reused=False,
             )
         )
     manifest = HotUpdateFileList(file_list_no=file_list_no, rows=tuple(protocol_rows))
@@ -342,31 +445,39 @@ def create_version_snapshot(
     cdn_root: Path,
     platform: BuildPlatform,
     file_list_no: int,
+    previous_file_list: HotUpdateFileList | None = None,
 ) -> PreparedVersionSnapshot:
-    """生成一个完整且不可覆盖的 version_N 发布快照。
+    """生成一个不可覆盖的增量 version_N 发布目录和完整清单。
 
     参数：
         source_dir: 已固定的平台 BuildRes 目录。
         cdn_root: CDN 仓库检出根目录。
         platform: Android 或 iOS。
         file_list_no: 本次发布的正 Int32 FileListNo。
+        previous_file_list: 上一完整清单；未变化行继续引用历史对象目录。
 
     返回：
         ``PreparedVersionSnapshot``，包含实际版本目录、完整对象描述和协议清单。
 
     异常：
-        源目录非法、平台或版本非法、目标目录已存在、发现符号链接或写出失败时抛出
-        ``ValueError`` / ``FileExistsError`` / ``OSError``。
+        源目录非法、平台或版本非法、历史对象缺失、目标目录已存在、发现符号链接或
+        写出失败时抛出 ``ValueError`` / ``FileExistsError`` / ``OSError``。
 
     约束与副作用：
-        在 cdn_root/{platform}/version_N 创建完整快照。所有写入先进入同父目录下的
-        随机暂存目录，完整成功后再原子重命名为 version_N；已有版本绝不覆盖。
+        在 cdn_root/{platform}/version_N 只创建本次新增或变化对象及完整清单。所有
+        写入先进入同父目录下的随机暂存目录，成功后再原子重命名为 version_N；已有
+        版本绝不覆盖。
     """
     resolved_source = source_dir.resolve()
     if not resolved_source.is_dir():
         raise ValueError(f"BuildRes 目录不存在: {source_dir}")
     if not isinstance(cdn_root, Path) or not cdn_root.is_absolute():
         raise ValueError("cdn_root 必须是绝对 Path")
+    if previous_file_list is not None:
+        if not isinstance(previous_file_list, HotUpdateFileList):
+            raise TypeError("previous_file_list 必须是 HotUpdateFileList 或 None")
+        if previous_file_list.file_list_no >= file_list_no:
+            raise ValueError("新版本必须大于上一清单版本")
     relative_version_dir = version_directory_path(platform, file_list_no)
     version_parent = cdn_root / relative_version_dir.rsplit("/", 1)[0]
     directory_name = version_directory_name(file_list_no)
@@ -382,8 +493,10 @@ def create_version_snapshot(
         snapshot_files, manifest = _materialize_snapshot(
             scanned_files,
             staging_dir,
+            cdn_root,
             platform,
             file_list_no,
+            previous_file_list,
         )
         os.replace(staging_dir, final_dir)
     except Exception:

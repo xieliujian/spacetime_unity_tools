@@ -1,7 +1,7 @@
 """资源热更新 CDN 仓库内的确定性逻辑路径。
 
 所有函数只处理 POSIX 相对逻辑路径，不访问文件系统。当前只允许 Android、iOS，
-每个成功发布使用 ``{platform}/version_{FileListNo}`` 完整快照目录。
+每个成功发布使用 ``{platform}/version_{FileListNo}`` 增量对象版本目录。
 """
 
 from __future__ import annotations
@@ -86,7 +86,7 @@ def _validate_relative_path(path: str) -> str:
 
 
 def version_directory_name(file_list_no: int) -> str:
-    """返回完整快照目录名。
+    """返回版本对象目录名。
 
     参数：
         file_list_no: 正 Int32 资源版本。
@@ -198,7 +198,7 @@ def object_url(platform: BuildPlatform, file_list_no: int, transfer_path: str) -
         平台、版本号或路径非法时抛出 ``ValueError``。
 
     约束与副作用：
-        纯函数；所有当前版本对象都必须落在同一 version_N 目录。
+        纯函数；本次新增或变化对象落在 version_N，未变化行可引用历史版本目录。
     """
     _platform_name(platform)
     directory_name = version_directory_name(file_list_no)

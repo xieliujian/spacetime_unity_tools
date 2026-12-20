@@ -466,25 +466,25 @@ def _md5_zip_member(path: Path, expected_member: str) -> str:
 
 
 def _validate_manifest_row(
-    version_dir: Path,
+    cdn_root: Path,
     platform: BuildPlatform,
     row: FileListRow,
 ) -> str:
     """校验一条清单记录对应对象的路径、传输大小和原始 MD5。
 
     参数：
-        version_dir: 当前平台版本目录。
+        cdn_root: CDN 工作副本根目录。
         platform: 当前发布平台。
         row: 已通过当前热更协议校验的清单行。
 
     返回：
-        该记录在版本目录内的传输相对路径。
+        该记录在其对象版本目录内的传输相对路径。
 
     异常：
         URL 映射、对象状态、大小或 MD5 不一致时抛出 ``PublishError``。
 
     约束与副作用：
-        只读版本目录中的对象，不修改内容。
+        读取该行 FileVersion 对应版本目录中的对象，不修改内容。
     """
     raw_url = object_url(platform, row.file_version, row.file_name)
     compressed_path = f"{row.file_name}.zip"
@@ -498,10 +498,13 @@ def _validate_manifest_row(
         compressed = True
         transfer_path = compressed_path
     else:
-        raise PublishError(f"清单对象 URL 无法映射到当前版本: {row.file_name}")
-    object_path = version_dir / transfer_path
+        raise PublishError(f"清单对象 URL 无法映射到行版本: {row.file_name}")
+    relative_object = f"{version_directory_path(platform, row.file_version)}/{transfer_path}"
+    object_path = _validate_safe_repository_path(cdn_root, relative_object)
     if object_path.is_symlink() or not object_path.is_file():
-        raise PublishError(f"清单对象不存在或不是普通文件: {transfer_path}")
+        raise PublishError(
+            f"清单对象不存在或不是普通文件: version_{row.file_version}/{transfer_path}"
+        )
     actual_size = object_path.stat().st_size
     if actual_size != row.file_size:
         raise PublishError(
@@ -522,32 +525,38 @@ def _validate_version_directory(
     platform: BuildPlatform,
     manifest: HotUpdateFileList,
 ) -> ReleaseMetadata:
-    """验证完整版本目录只包含清单对象、清单 zip 和匹配的来源元数据。
+    """验证增量版本目录并校验完整清单引用的全部历史对象。
 
     参数：
         version_dir: 待校验版本目录。
         platform: 期望平台。
-        manifest: 已严格解析的完整清单。
+        manifest: 已严格解析且可混合历史对象的完整清单。
 
     返回：
         已校验并属于当前平台与版本的来源元数据。
 
     异常：
-        目录、元数据、对象集合、大小或内容不一致时抛出 ``PublishError``。
+        当前目录对象集合、历史对象、元数据、大小或内容不一致时抛出 ``PublishError``。
 
     约束与副作用：
-        只读整个版本目录；拒绝符号链接、缺失对象和未登记对象。
+        当前版本目录只能包含本版新增或变化对象；历史行从对应历史目录校验。
+        拒绝符号链接、缺失对象和当前目录未登记对象。
     """
     if version_dir.is_symlink() or not version_dir.is_dir():
         raise PublishError(f"版本目录不存在或不是普通目录: {version_dir.name}")
+    cdn_root = version_dir.parent.parent
     expected_paths = {"file_list.txt.zip", "release.json"}
-    seen_transfer_paths: set[str] = set()
+    seen_object_locations: set[tuple[int, str]] = set()
     for row in manifest.rows:
-        transfer_path = _validate_manifest_row(version_dir, platform, row)
-        if transfer_path in seen_transfer_paths:
-            raise PublishError(f"清单多条记录指向同一传输路径: {transfer_path}")
-        seen_transfer_paths.add(transfer_path)
-        expected_paths.add(transfer_path)
+        transfer_path = _validate_manifest_row(cdn_root, platform, row)
+        location = (row.file_version, transfer_path)
+        if location in seen_object_locations:
+            raise PublishError(
+                f"清单多条记录指向同一对象: version_{row.file_version}/{transfer_path}"
+            )
+        seen_object_locations.add(location)
+        if row.file_version == manifest.file_list_no:
+            expected_paths.add(transfer_path)
 
     actual_paths: set[str] = set()
     for root, directory_names, file_names in os.walk(version_dir):
@@ -734,7 +743,7 @@ def _read_previous_manifest(
     platform: BuildPlatform,
     before_file_list_no: int,
 ) -> HotUpdateFileList | None:
-    """读取活动版本之前最近保留的完整快照，用于重试时重建变化摘要。
+    """读取活动版本之前最近保留版本的完整清单，用于重试时重建变化摘要。
 
     参数：
         cdn_root: CDN 工作副本根目录。
@@ -878,14 +887,18 @@ def _sync_state_manifest(
                 (state_relative_path,),
                 build_release_commit_message(metadata),
             )
-            current_pending = replace(
-                current_pending,
-                state_candidate_commit=local_commit,
-            )
-            pushed_commit = gateway.push(state_checkout, state_reference)
-            if pushed_commit != local_commit:
-                raise PublishError("Git 状态推送返回提交与本地提交不一致")
-            verified_commit = pushed_commit
+            if local_commit is None:
+                # 无变化发布只新增 CDN 清单目录，比较状态清单字节保持不变。
+                verified_commit = state_checkout.commit
+            else:
+                current_pending = replace(
+                    current_pending,
+                    state_candidate_commit=local_commit,
+                )
+                pushed_commit = gateway.push(state_checkout, state_reference)
+                if pushed_commit != local_commit:
+                    raise PublishError("Git 状态推送返回提交与本地提交不一致")
+                verified_commit = pushed_commit
         else:
             verified_commit = state_checkout.commit
         _verify_remote_head(gateway, state_reference, verified_commit)
@@ -1206,11 +1219,14 @@ def publish_git_release(
         if written_metadata != metadata:
             raise PublishError("新快照来源元数据与本次请求不一致")
         commit_message = build_release_commit_message(metadata)
-        cdn_commit = gateway.commit_paths(
+        written_cdn_commit = gateway.commit_paths(
             cdn_checkout,
             (version_relative, entry_relative),
             commit_message,
         )
+        if written_cdn_commit is None:
+            raise PublishError("Git CDN 发布没有任何待提交改动")
+        cdn_commit = written_cdn_commit
         cdn_pushed_commit = gateway.push(cdn_checkout, request.cdn)
         if cdn_pushed_commit != cdn_commit:
             raise PublishError("Git CDN 推送返回提交与本地提交不一致")

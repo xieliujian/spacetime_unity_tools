@@ -215,8 +215,8 @@ class GitRepositoryGateway(Protocol):
         checkout: GitCheckout,
         relative_paths: tuple[str, ...],
         message: str,
-    ) -> str:
-        """提交指定路径并保证工作副本在提交后保持干净。
+    ) -> str | None:
+        """按需提交指定路径并保证工作副本保持干净。
 
         参数：
             checkout: 待提交的分支工作副本。
@@ -224,7 +224,7 @@ class GitRepositoryGateway(Protocol):
             message: 完整中文提交标题与正文。
 
         返回：
-            新建提交的完整 SHA。
+            新建提交的完整 SHA；暂存后没有实际内容差异时返回 ``None``。
         """
         ...
 

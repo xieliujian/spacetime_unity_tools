@@ -262,8 +262,8 @@ class GitCliRepository(GitRepositoryGateway):
         checkout: GitCheckout,
         relative_paths: tuple[str, ...],
         message: str,
-    ) -> str:
-        """暂存并提交允许的路径，验证提交后工作副本完全干净。
+    ) -> str | None:
+        """按需暂存并提交允许的路径，验证提交后工作副本完全干净。
 
         参数：
             checkout: 分支工作副本。
@@ -271,10 +271,11 @@ class GitCliRepository(GitRepositoryGateway):
             message: 中文提交标题和正文。
 
         返回：
-            新提交的完整 SHA。
+            新提交的完整 SHA；没有内容差异时返回 ``None``。
 
         异常：
-            工作副本状态不一致、无改动或 Git 命令失败时抛出 ``PublishError``。
+            工作副本状态不一致或 Git 命令失败时抛出 ``PublishError``；内容无差异返回
+            ``None``。
 
         约束与副作用：
             只修改传入路径并创建本地提交，不推送远端。
@@ -305,7 +306,19 @@ class GitCliRepository(GitRepositoryGateway):
             )
         )
         if diff_result.returncode == 0:
-            raise PublishError("Git 发布没有任何待提交改动")
+            status_result = self._run_raw(
+                (
+                    "-C",
+                    str(checkout.root),
+                    "status",
+                    "--porcelain=v1",
+                    "--untracked-files=all",
+                )
+            )
+            self._require_success("status", status_result)
+            if status_result.stdout.strip():
+                raise PublishError("Git 提交路径无差异但工作副本仍有未提交改动")
+            return None
         if diff_result.returncode != 1:
             raise PublishError(f"Git diff 失败: {_decode_detail(diff_result.stderr)}")
 
