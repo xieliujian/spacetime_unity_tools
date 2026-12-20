@@ -86,11 +86,11 @@ go vet ./...
 ### 构建
 ```bash
 # 当前平台
-go build -o patchserver cmd/server/main.go
+go build -o patchserver ./cmd/server
 
 # 跨平台
-GOOS=linux GOARCH=amd64 go build -o patchserver cmd/server/main.go
-GOOS=windows GOARCH=amd64 go build -o patchserver.exe cmd/server/main.go
+GOOS=linux GOARCH=amd64 go build -o patchserver ./cmd/server
+GOOS=windows GOARCH=amd64 go build -o patchserver.exe ./cmd/server
 ```
 
 ---
@@ -144,19 +144,19 @@ func TestManager_NextVersion(t *testing.T) {
 
 ```bash
 # 获取配置
-curl http://localhost:8080/api/config
+curl http://localhost:8090/api/config
 
 # 上传文件
-curl -X POST http://localhost:8080/api/upload \
+curl -X POST http://localhost:8090/api/upload \
   -H "X-API-Key: dev-api-key-change-in-production" \
   -F "files=@test.txt"
 
 # 获取版本列表
 curl -H "X-API-Key: dev-api-key-change-in-production" \
-  http://localhost:8080/api/versions
+  http://localhost:8090/api/versions
 
 # 下载文件
-curl http://localhost:8080/api/download/1/test.txt -o downloaded.txt
+curl http://localhost:8090/api/download/1/test.txt -o downloaded.txt
 ```
 
 ---
@@ -231,8 +231,8 @@ if err != nil {
 ### Q: 端口被占用
 ```bash
 # 查找占用端口的进程
-lsof -i :8080  # macOS/Linux
-netstat -ano | findstr :8080  # Windows
+lsof -i :8090  # macOS/Linux
+netstat -ano | findstr :8090  # Windows
 
 # 修改 config.yaml 中的端口
 ```

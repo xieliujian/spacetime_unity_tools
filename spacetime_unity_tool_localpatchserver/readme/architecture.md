@@ -59,6 +59,19 @@
 - 职责：服务器入口
 - 功能：初始化各模块、注册路由、启动服务
 
+### 7. internal/hotupdate
+
+资源热更只读镜像按职责拆分：
+
+- `config` 与 `settings`：配置迁移、缓存身份和运行时参数。
+- `manifest`：严格 JSON 入口和六字段清单解析。
+- `snapshot`：完整清单、历史对象、大小、原始 MD5、来源记录和当前目录集合校验。
+- `git` 与 `archive`：`ls-remote`、depth 1 fetch、路径过滤 `git archive`、安全 tar 提取和诊断脱敏。
+- `manager`：串行同步、隔离暂存、原子活动指针、持久缓存、轮询和 last-good 行为。
+- `handler`：入口地址改写、活动清单精确对象白名单、历史 `version_K` 下载和健康状态。
+
+该模块不修改旧 `storage.Manager` 的 `data/versions/{version}` 结构，也不把私有 Git 缓存暴露给 HTTP 路由。
+
 ## 数据流
 
 ### 上传流程

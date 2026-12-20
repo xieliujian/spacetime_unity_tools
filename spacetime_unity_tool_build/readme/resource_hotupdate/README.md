@@ -1,6 +1,6 @@
 # 资源热更新构建与发布设计
 
-> 状态：分层实施中。第一层协议与离线发布核心、第二层 Git 发布及 Jenkins Upload 已实现，Android 手动和自动发布已完成真实 Jenkins 回读验收；iOS 与安全凭据模式待实测，localpatchserver 新版镜像、Core 运行时和 LaunchShell UI 仍未完成，不能把整体方案视为可用。
+> 状态：分层实施中。第一层协议与离线发布核心、第二层 Git 发布及 Jenkins Upload、第三层 `localpatchserver` GitHub 镜像与 Windows 内网服务已实现，Android 手动、自动发布和本机镜像下载已完成真实回读验收；iOS、安全凭据模式、Core 运行时和 LaunchShell UI 仍待完成，不能把整体方案视为可用。
 
 ## 文档索引
 
@@ -59,8 +59,9 @@
 - `src/resource_hotupdate/jenkins_upload.py`、`src/resource_hotupdate/jenkins_trigger.py`、`jenkins/run_upload_res.py` 与 `jenkins/auto_upload.py`：Upload 参数解析、来源绑定、Jenkins 描述/控制台摘要、CSRF 触发和移动端资源完成后自动通知。
 - `jenkins/job_setup.py`：新增 Android、iOS 两个关闭并发的 Upload 任务预设，参数和仓库地址来自 Jenkins 参数与 `platforms.toml`。
 - `src/compatibility/file_list_dto.py` 的公开严格行工厂，供新协议复用兼容 Writer。
+- `spacetime_unity_tool_localpatchserver/internal/hotupdate/`：GitHub CDN 同步、严格协议校验、历史对象镜像、Android/iOS 路由、入口地址改写、last-good 缓存、健康状态和 Windows/macOS 运行包构建。
 
 尚未实现：
 
 - iOS Upload、跨平台并发和安全凭据模式的真实验收。
-- 后续镜像、客户端和 UI 层。
+- 客户端 Core 运行时与 UI 层；Mac mini 实机启动和 iOS 入口待后续资源发布后验证。

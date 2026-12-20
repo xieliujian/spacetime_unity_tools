@@ -8,6 +8,26 @@
 
 ## 公开接口（无需认证）
 
+### GET /hotupdate/:platform/entry.json
+
+读取活动快照中的平台入口，并把 `file_list_base_url` 改写成本实例可达的内网地址。`platform` 只允许 `android`、`ios`。没有活动快照时返回 `503`，该平台尚未发布时返回 `404`。
+
+### GET /hotupdate/:platform/version_N/file_list.txt.zip
+
+返回活动入口指向的当前版本完整清单。旧版本的清单不作为当前入口提供。
+
+### GET /hotupdate/:platform/version_N/*relative_path
+
+返回活动完整清单中某个资源行声明的对象。未变化行可以指向历史 `version_K` 目录；只有活动清单精确声明的传输路径可访问，`release.json`、Git 元数据、配置和额外文件均不会暴露。
+
+### GET /api/hotupdate/status
+
+返回当前活动提交、同步状态、最后检查与成功时间、错误摘要、缓存键及 Android、iOS 可用版本。响应不含令牌或完整仓库地址。
+
+### GET /api/hotupdate/health
+
+活动快照可提供服务时返回 `200`，未就绪或 `keep_last_good: false` 下发生同步错误时返回 `503`，响应体与状态接口一致。
+
 ### GET /api/config
 
 客户端启动时获取热更服务器地址和当前版本号。
@@ -15,7 +35,7 @@
 **响应**
 ```json
 {
-  "patch_server_url": "http://localhost:8080",
+  "patch_server_url": "http://localhost:8090",
   "current_version": 3
 }
 ```
