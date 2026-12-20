@@ -12,8 +12,9 @@
 
 - 资源热更新设计以 `spacetime_unity_tool_build/readme/resource_hotupdate/` 为准。实现不得静默偏离文档中的仓库职责、目录布局、协议字段和发布顺序，变更方案时同步更新文档。
 - 当前测试环境使用四个资源仓库：现有 Android、iOS `BuildRes` 仓库，以及分别存放上传比较状态和 CDN 发布内容的 `spacetime_game_template_res_publish_state`、`spacetime_game_template_res_cdn`。
-- `res_android`、`res_ios` 的 `main` 保存当前平台 `BuildRes`。`res_publish_state` 保存 `android/`、`ios/` 比较基线、依赖映射和构建增量数据，只供上传器使用。`res_cdn` 保存 `{platform}/version_N` 完整快照、`versions/{platform}/entry.json` 和上传来源记录，供 `localpatchserver` 同步。
-- 每次发布形成完整 `version_N` 快照，清单中的 `FileUrl` 统一位于当前版本目录。不得把不同历史版本目录混入同一份清单。
+- `res_android`、`res_ios` 的 `main` 保存当前平台 `BuildRes`。`res_publish_state` 保存 `android/`、`ios/` 比较基线、依赖映射和构建增量数据，只供上传器使用。`res_cdn` 保存各 `{platform}/version_N` 增量对象目录、完整清单、`versions/{platform}/entry.json` 和上传来源记录，供 `localpatchserver` 同步。
+- `file_list.txt.zip` 每版都生成并上传到 CDN，供客户端和 `localpatchserver` 获取完整资源集合；它不参与资源新增、变化、未变化或删除统计。比较以清单内普通资源行的 `FileName` 和原始 `FileMD5` 为准。
+- 每次发布生成完整清单，但 `version_N` 目录只写本次新增或变化对象。未变化行保留最后一次变化时的 `FileVersion` 和 `FileUrl`，继续引用历史版本目录。只要活动清单仍引用历史目录，就不得删除该目录。
 - Jenkins Upload 自动任务必须绑定 `RESOURCE_COMMIT`、`SOURCE_JOB`、`SOURCE_BUILD_NO`，并在拿到平台锁后检出指定提交。`BUILD_DEC` 只用于人类可读描述，不能作为快照身份。
 - 同一平台发布必须串行化。CDN 仓库是客户端版本权威来源，发布状态仓库是派生比较缓存。先提交并验证 CDN 版本和入口，再更新比较状态。
 - 上传任务必须写入 `release.json`，并在 Jenkins 描述、控制台摘要和 Git 提交正文记录平台、`FileListNo`、BuildRes SHA、来源任务、来源构建号、Upload 任务和 Upload 构建号。

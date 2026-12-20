@@ -35,7 +35,7 @@
   -> 生成平台资源与包内清单
   -> 读取比较仓库当前完整服务端清单
   -> 按 MD5 计算差异
-  -> 准备 version_N 完整发布快照
+  -> 准备 version_N 增量对象目录与完整清单
   -> 生成新的完整服务端清单和来源记录
   -> 最后发布版本入口
   -> 更新比较仓库
@@ -43,7 +43,7 @@
   -> 客户端增量更新
 ```
 
-当前 BuildRes、发布比较状态和客户端可下载对象必须分开管理。比较仓库记录上传比较数据，CDN 仓库记录完整版本快照和入口。正式发布时先保证对象和清单已经完整可用，最后再更新版本入口。任何中间步骤失败都不能让入口指向半成品版本。
+当前 BuildRes、发布比较状态和客户端可下载对象必须分开管理。比较仓库记录上传比较数据，CDN 仓库记录各版增量对象、每版完整清单和入口。`file_list.txt.zip` 不参与资源差异统计，但每版都必须生成、上传并接受结构及对象引用校验。正式发布时先保证对象和清单已经完整可用，最后再更新版本入口。任何中间步骤失败都不能让入口指向半成品版本。
 
 ## 实现状态
 
@@ -52,8 +52,8 @@
 - `src/resource_hotupdate/protocol.py`：当前版本六字段清单严格约束和确定性读写。
 - `src/resource_hotupdate/layout.py`：平台、`version_N`、清单、入口和对象 URL 路径。
 - `src/resource_hotupdate/release_metadata.py`：自动、手动上传来源记录和严格 JSON 编解码。
-- `src/resource_hotupdate/snapshot.py`：BuildRes 扫描、排除、配表与依赖库 zip、完整快照和确定性压缩。
-- `src/resource_hotupdate/publisher.py`：历史清单比较、离线完整快照、来源、入口和比较状态写入。
+- `src/resource_hotupdate/snapshot.py`：BuildRes 扫描、排除、配表与依赖库 zip、增量对象写入、历史行复用和确定性压缩。
+- `src/resource_hotupdate/publisher.py`：历史清单比较、离线增量版本、来源、入口和比较状态写入。
 - `src/resource_hotupdate/git_publish.py`：固定 BuildRes 提交物化、CDN 活动版本校验、版本分配、双仓库提交推送、回读确认、状态修复，以及当前或历史同一 Upload 重试幂等且不回退入口。
 - `src/ports/git_repository.py` 与 `src/integrations/git_repository.py`：Git 分支/提交引用、隔离克隆、固定身份提交、非强制推送、有限超时和远端回读；克隆清除仓库覆盖变量、关闭行尾转换并拒绝会改写字节的 Git 属性。
 - `src/resource_hotupdate/jenkins_upload.py`、`src/resource_hotupdate/jenkins_trigger.py`、`jenkins/run_upload_res.py` 与 `jenkins/auto_upload.py`：Upload 参数解析、来源绑定、Jenkins 描述/控制台摘要、CSRF 触发和移动端资源完成后自动通知。

@@ -88,11 +88,12 @@
 - 通用 `compatibility` 层继续兼容六字段和分包字段语义。资源热更新当前协议固定 `FileSubpackID = 0`，解析和发布入口必须拒绝非零值，不能借用通用层默认值绕过约束。
 - 复用 `compatibility.file_list_*` 的严格解析和确定性输出，以及 `release.version_layout` 的 `VersionEntry`。不要修改这些通用模块来硬编码当前四个仓库路径。
 - 当前 `VersionEntry` 的客户端清单位置为 `{file_list_base_url}/version_{FileListNo}/file_list.txt.zip`。`FileSize` 表示最终传输大小，zip 对象记录 zip 大小；`FileMD5` 表示解压后原始文件 MD5。
+- `file_list.txt.zip` 每版都生成并上传到 CDN，但它是版本控制文件，不进入资源新增、变化、未变化或删除统计。比较只读取压缩包中的普通资源行，按 `FileName` 和原始 `FileMD5` 判定；清单结构、版本、URL 和对象引用仍须严格校验。
 - Git 发布由 `ports.git_repository` 契约、`integrations.git_repository` 命令行适配器和 `resource_hotupdate.git_publish` 编排组成。领域编排不直接执行 `git push`；克隆必须清除 `GIT_DIR` 等仓库覆盖变量、关闭行尾转换并拒绝会改写字节的 `eol`/`filter`/`ident` 属性。
 - 自动上传必须校验 `PLATFORM`、`RESOURCE_COMMIT`、`SOURCE_JOB` 和 `SOURCE_BUILD_NO`。领域入口不得接受仅凭 `BUILD_DEC` 推断来源的调用。
 - 发布状态和 CDN 仓库都是独立 Git 仓库。提交失败后不得宣称发布完成，也不得通过覆盖已有版本目录修复。比较状态可以从活动 CDN 清单重建，重建规则必须有测试。
 - 输出必须确定性生成：同名、同内容、同平台输入得到相同清单、元数据字节和排序。所有写入先进入暂存区，完整校验后原子替换或提交。
-- 资源热更新测试使用 `tests/resource_hotupdate/` 或与现有结构一致的独立测试目录，覆盖首次发布、无变化发布、单文件变化、完整快照、非法清单、非零子包字段、来源不一致、推送失败和比较状态修复。
+- 资源热更新测试使用 `tests/resource_hotupdate/` 或与现有结构一致的独立测试目录，覆盖首次发布、无变化发布、单文件变化、增量对象目录、历史版本引用、非法清单、非零子包字段、来源不一致、推送失败和比较状态修复。
 - 当前只迁移资源构建、zip、六字段和增量比较相关能力。保留原始 AssetBundle 独立文件形态，不在本次资源热更链路启用 VFS Redirect，也不要搬入旧 `res_controller.py` 的 Windows、低清、分包、配置内部包、代码补丁和强制整包上传分支。
 
 ## Git

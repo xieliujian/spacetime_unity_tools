@@ -19,7 +19,7 @@ build_target = "StandaloneWindows64"
 label = "Android"
 # 该平台的资源仓库地址，资源任务提交到这里
 resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_android.git"
-# 客户端下载的完整版本 CDN 仓库，仅 Upload 任务写入
+# 同步增量对象目录、每版完整清单和版本入口的 CDN 仓库，仅 Upload 任务写入
 cdn_repo = "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
 # 派生比较状态仓库，只供 Upload 任务维护，不提供给客户端
 publish_state_repo = "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
@@ -39,7 +39,7 @@ build_target = "Android"
 label = "iOS"
 # 该平台的资源仓库地址，资源任务提交到这里
 resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_ios.git"
-# 客户端下载的完整版本 CDN 仓库，仅 Upload 任务写入
+# 同步增量对象目录、每版完整清单和版本入口的 CDN 仓库，仅 Upload 任务写入
 cdn_repo = "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
 # 派生比较状态仓库，只供 Upload 任务维护，不提供给客户端
 publish_state_repo = "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"

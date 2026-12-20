@@ -80,7 +80,7 @@ Android 与 iOS 音效都取 `client/art/fmod/default/Build/Mobile`，FMOD Studi
 
 Android、iOS 各有一个 Upload 任务，均关闭 Jenkins 并发构建。资源打包任务成功推送后，`auto_upload.py` 会把资源仓库当前 HEAD 作为 `RESOURCE_COMMIT`，连同 `PLATFORM`、`SOURCE_JOB`、`SOURCE_BUILD_NO` 触发对应 Upload 任务。手动执行时，`SOURCE_JOB` 与 `SOURCE_BUILD_NO` 留空，但必须填写完整的 `RESOURCE_COMMIT`。
 
-Upload 任务从 `platforms.toml` 读取 BuildRes、CDN、发布状态仓库及分支，先校验 CDN 活动版本，再按完整快照发布。Jenkins 描述和控制台会输出平台、`FileListNo`、BuildRes 提交、Source 与 Upload 任务/构建号。
+Upload 任务从 `platforms.toml` 读取 BuildRes、CDN、发布状态仓库及分支，先校验 CDN 活动版本，再生成只含新增或变化对象的 `version_N` 目录和引用历史版本的完整清单。Jenkins 描述和控制台会输出平台、`FileListNo`、BuildRes 提交、Source 与 Upload 任务/构建号。
 
 自动触发依赖以下环境：
 
@@ -134,8 +134,9 @@ Jenkins 上每次 Shader 打包会先清空 Library/ShaderCache，强制重新�
    - `#15` 在 Jenkins 中保持失败记录，已推送的资源提交由后续自动 Upload 发布。
 4. Android 音效构建 `#6` 成功并自动触发 Android Upload：
    - 自动解析当前 BuildRes `0ab31f4`，排队并执行 Upload `#2`。
-   - 发布 `version_2`，9 个变化、23 个未变化、0 个删除，CDN 提交 `88d88d6`，状态提交 `9a6d268`。
-   - `version_1` 保持保留，入口切换为 `FileListNo=2`，状态仓库 blob 与新完整清单一致。
+   - 首次发布 `version_2`，9 个变化、23 个未变化、0 个删除，CDN 提交 `88d88d6`，状态提交 `9a6d268`。
+   - 对照 SVN 比较目录确认版本目录只保存本版变化对象后，CDN 提交 `45a253e` 将 `android/version_2` 修正为 9 个变化对象、完整 `file_list.txt.zip` 和 `release.json`；状态提交 `2bd48d8` 同步同一份 32 行完整清单。旧完整 `version_2` 只留在 Git 历史，当前 `main` 不再使用。
+   - `version_1` 保持保留，入口切换为 `FileListNo=2`；完整清单 9 行指向 `version_2`、23 行指向 `version_1`，状态仓库 blob 与新完整清单一致。`file_list.txt.zip` 是每版必需的完整清单入口，但不计入变化资源数量。
 
 本地核对目录为 `D:\xieliujian\spacetime_game_template_res_cdn` 和 `D:\xieliujian\spacetime_game_template_res_publish_state`，均已快进到上述远端提交。iOS Upload 和跨平台同时发布尚未执行真实验收。Upload 任务当前仍会输出 `ArtifactArchiver` 的 `log/**` 空匹配告警，此告警不属于发布失败。
 
