@@ -63,6 +63,7 @@ def test_runtime_inputs_write_entry_configuration_and_current_manifest(tmp_path:
         "entryUrl": entry_url,
         "packageVersion": 2,
         "allowEmptyBaselineForDebug": False,
+        "enableShaderVariantCollectionWarmup": False,
         "requestTimeoutSeconds": 15,
         "maxExtractedFileBytes": 8 * 1024 * 1024 * 1024,
         "fileRetryCount": 2,
@@ -97,8 +98,27 @@ def test_debug_empty_baseline_keeps_physical_resources_but_writes_zero_rows(
     config = json.loads((source / "hotupdate.json").read_text(encoding="utf-8"))
     assert config["packageVersion"] == 0
     assert config["allowEmptyBaselineForDebug"] is True
+    assert config["enableShaderVariantCollectionWarmup"] is False
     assert (source / "ui/login.assetbundle").read_bytes() == b"bundle-content"
     assert (source / "internal_file_list.txt").read_bytes() == b""
+
+
+def test_runtime_inputs_can_explicitly_enable_variant_collection_warmup(
+    tmp_path: Path,
+) -> None:
+    """变体集合预热只有构建输入显式开启时才写入 true。"""
+    source = tmp_path / "StreamingAssets"
+    _write(source / "ui/login.assetbundle", b"bundle-content")
+
+    write_hotupdate_runtime_inputs(
+        source,
+        2,
+        "https://patch.example.invalid/hotupdate/ios/entry.json",
+        enable_shader_variant_collection_warmup=True,
+    )
+
+    config = json.loads((source / "hotupdate.json").read_text(encoding="utf-8"))
+    assert config["enableShaderVariantCollectionWarmup"] is True
 
 
 @pytest.mark.parametrize(

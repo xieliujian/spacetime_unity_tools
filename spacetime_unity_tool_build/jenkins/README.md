@@ -108,6 +108,8 @@ Android、iOS 打包任务额外接收以下文本参数：
 
 iOS 打包任务另有默认关闭的布尔参数 `HOTUPDATE_TEST_EMPTY_BASELINE`。仅在 `BUILD_DEBUG=true` 时可勾选：打包仍保留完整物理资源用于启动兜底，但写出 `packageVersion=0`、零字节 `internal_file_list.txt` 和 `allowEmptyBaselineForDebug=true`，使客户端把 CDN 当前完整清单全部判定为需要下载。Release 勾选该参数会直接失败；未勾选时按正常包内基线生成清单。
 
+生成的 `hotupdate.json` 还包含默认关闭的 `enableShaderVariantCollectionWarmup: false`。该字段只控制 ShaderBundle 内 `ShaderVariantCollection.WarmUp()`；缺省时跳过变体集合预热，仍执行全量 Shader 预热。后续接入有效变体集合产物后再由构建输入显式开启。
+
 ## 任务内容
 
 - 源码管理：模板仓库 main，检出到 src，检出阶段不递归子模块
