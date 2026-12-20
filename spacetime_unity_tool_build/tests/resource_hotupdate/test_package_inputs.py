@@ -62,6 +62,7 @@ def test_runtime_inputs_write_entry_configuration_and_current_manifest(tmp_path:
         "enabled": True,
         "entryUrl": entry_url,
         "packageVersion": 2,
+        "allowEmptyBaselineForDebug": False,
         "requestTimeoutSeconds": 15,
         "maxExtractedFileBytes": 8 * 1024 * 1024 * 1024,
         "fileRetryCount": 2,
@@ -76,6 +77,28 @@ def test_runtime_inputs_write_entry_configuration_and_current_manifest(tmp_path:
     manifest_names = {row.file_name for row in manifest.rows}
     assert "hotupdate.json" not in manifest_names
     assert "internal_file_list.txt" not in manifest_names
+
+
+def test_debug_empty_baseline_keeps_physical_resources_but_writes_zero_rows(
+    tmp_path: Path,
+) -> None:
+    """Debug 空逻辑基线保留包内物理资源，只写出零版本和零字节清单。"""
+    source = tmp_path / "StreamingAssets"
+    _write(source / "ui/login.assetbundle", b"bundle-content")
+    entry_url = "http://192.168.199.180:8090/hotupdate/ios/entry.json"
+
+    write_hotupdate_runtime_inputs(
+        source,
+        0,
+        entry_url,
+        allow_empty_baseline_for_debug=True,
+    )
+
+    config = json.loads((source / "hotupdate.json").read_text(encoding="utf-8"))
+    assert config["packageVersion"] == 0
+    assert config["allowEmptyBaselineForDebug"] is True
+    assert (source / "ui/login.assetbundle").read_bytes() == b"bundle-content"
+    assert (source / "internal_file_list.txt").read_bytes() == b""
 
 
 @pytest.mark.parametrize(

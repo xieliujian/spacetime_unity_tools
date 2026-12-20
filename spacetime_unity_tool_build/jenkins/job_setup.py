@@ -173,6 +173,18 @@ PRESETS: dict[str, dict[str, object]] = {
         "description": "iOS 包：在 macOS 节点导出 Xcode 工程并生成 IPA，自动发布到本机下载站。",
         "parameter": ("BUILD_IOS", "打 iOS 包"),
         "has_debug_parameter": True,
+        "boolean_parameters": (
+            (
+                "HOTUPDATE_TEST_EMPTY_BASELINE",
+                "空逻辑基线（仅 Debug，测试完整下载）",
+                False,
+            ),
+        ),
+        "string_parameters": (
+            ("RESOURCE_COMMIT", "本次入包的完整 BuildRes Git 提交 SHA", ""),
+            ("RESOURCE_VERSION", "本次入包对应的正 FileListNo", ""),
+            ("HOTUPDATE_ENTRY_URL", "客户端可达的 localpatchserver entry.json 地址", ""),
+        ),
         "artifacts": "jenkins_artifacts/ios/**, log/**",
         "kind": "ios",
         "platform": "ios",
@@ -351,7 +363,7 @@ def select_presets(platform: str = "all") -> list[str]:
 
 
 def build_boolean_parameter_xml(name: str, description: str, default_value: bool = True) -> str:
-    """生成一个默认勾选的 Jenkins 布尔参数。"""
+    """生成一个带指定默认值的 Jenkins 布尔参数。"""
     default_text = "true" if default_value else "false"
     parameter_xml = f"""        <hudson.model.BooleanParameterDefinition>
           <name>{escape(name)}</name>
@@ -393,6 +405,15 @@ def build_parameter_definitions(preset: dict[str, object]) -> str:
     has_debug_parameter = preset.get("has_debug_parameter", False)
     if has_debug_parameter:
         parameter_xmls.append(build_boolean_parameter_xml("BUILD_DEBUG", "启用 Debug 构建"))
+    raw_boolean_parameters = preset.get("boolean_parameters")
+    if isinstance(raw_boolean_parameters, tuple):
+        boolean_parameters = cast(
+            tuple[tuple[str, str, bool], ...], raw_boolean_parameters
+        )
+        for name, description, default_value in boolean_parameters:
+            parameter_xmls.append(
+                build_boolean_parameter_xml(name, description, default_value)
+            )
     parameter_xmls.extend(string_parameter_xmls)
 
     parameter_definitions = "\n".join(parameter_xmls)

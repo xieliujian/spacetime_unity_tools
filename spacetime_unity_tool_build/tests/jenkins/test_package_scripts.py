@@ -541,6 +541,91 @@ def test_ios_xcode_retention_limit_rejects_non_positive_or_invalid_values(
     assert invalid_text is not None
 
 
+def test_ios_package_reads_fixed_resource_identity_from_parameters(
+    monkeypatch: Any,
+) -> None:
+    """iOS 打包必须从参数读取固定资源提交、版本和可配置入口。"""
+    commit = "b" * 40
+    entry_url = "http://192.168.199.180:8090/hotupdate/ios/entry.json"
+    monkeypatch.setenv("RESOURCE_COMMIT", commit)
+    monkeypatch.setenv("RESOURCE_VERSION", "6")
+    monkeypatch.setenv("HOTUPDATE_ENTRY_URL", entry_url)
+
+    actual_commit, actual_version, actual_entry_url = (
+        IOS_SCRIPT._read_package_hotupdate_inputs(True, False)
+    )
+
+    assert actual_commit == commit
+    assert actual_version == 6
+    assert actual_entry_url == entry_url
+
+
+def test_ios_empty_baseline_is_forbidden_for_release(monkeypatch: Any) -> None:
+    """Release 包不得启用空逻辑基线测试。"""
+    monkeypatch.setenv("RESOURCE_COMMIT", "b" * 40)
+    monkeypatch.setenv("RESOURCE_VERSION", "6")
+    monkeypatch.setenv(
+        "HOTUPDATE_ENTRY_URL", "https://patch.example.invalid/hotupdate/ios/entry.json"
+    )
+
+    error = None
+    try:
+        IOS_SCRIPT._read_package_hotupdate_inputs(False, True)
+    except RuntimeError as caught:
+        error = caught
+
+    assert error is not None
+    assert "只允许 Debug" in str(error)
+
+
+def test_ios_resource_sync_materializes_exact_commit(tmp_path: Path, monkeypatch: Any) -> None:
+    """iOS 固定提交导出不得使用资源仓库工作副本中的残留文件。"""
+    repository, first_commit, second_commit = _create_resource_repository(tmp_path)
+    root = tmp_path / "template"
+    work_root = tmp_path / "workspace"
+    root.mkdir()
+    work_root.mkdir()
+    monkeypatch.setattr(
+        IOS_SCRIPT,
+        "load_platform",
+        lambda platform: {"resource_repo": str(repository), "resource_dir": "BuildRes_ios"},
+    )
+    monkeypatch.setattr(IOS_SCRIPT, "remote_url_for_host", lambda url: url)
+    monkeypatch.setattr(IOS_SCRIPT, "github_git_config_args", lambda: [])
+
+    IOS_SCRIPT._sync_resources(root, work_root, first_commit)
+    streaming = root / IOS_SCRIPT.STREAMING_RELATIVE
+    assert (streaming / "config/item.txt").read_bytes() == b"version-one"
+    assert (streaming / "ui/removed.assetbundle").is_file()
+    materialized = work_root / "BuildRes_ios"
+    _write_file(materialized / "ignored.assetbundle", b"must-not-enter-package")
+
+    IOS_SCRIPT._sync_resources(root, work_root, second_commit)
+
+    assert (streaming / "config/item.txt").read_bytes() == b"version-two"
+    assert not (streaming / "ui/removed.assetbundle").exists()
+    assert (streaming / "ui/added.assetbundle").read_bytes() == b"new-bundle"
+    assert not (streaming / "ignored.assetbundle").exists()
+    assert _run_git(materialized, "rev-parse", "HEAD") == second_commit
+
+
+def test_ios_empty_baseline_keeps_resources_but_writes_empty_manifest(tmp_path: Path) -> None:
+    """空逻辑基线测试保留 IPA 物理资源，同时生成零版本和零行清单。"""
+    root = tmp_path / "template"
+    streaming = root / IOS_SCRIPT.STREAMING_RELATIVE
+    _write_file(streaming / "ui/login.assetbundle", b"bundle-content")
+    entry_url = "http://192.168.199.180:8090/hotupdate/ios/entry.json"
+
+    IOS_SCRIPT._write_hotupdate_runtime_inputs(root, 6, entry_url, True)
+
+    config = json.loads((streaming / "hotupdate.json").read_text(encoding="utf-8"))
+    assert config["packageVersion"] == 0
+    assert config["allowEmptyBaselineForDebug"] is True
+    assert config["entryUrl"] == entry_url
+    assert (streaming / "internal_file_list.txt").read_bytes() == b""
+    assert (streaming / "ui/login.assetbundle").read_bytes() == b"bundle-content"
+
+
 def test_ios_signed_build_enables_apple_auto_signing(
     tmp_path: Path, monkeypatch: Any
 ) -> None:

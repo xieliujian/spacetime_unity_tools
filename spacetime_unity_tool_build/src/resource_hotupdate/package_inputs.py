@@ -92,6 +92,7 @@ def write_hotupdate_runtime_inputs(
     package_version: int,
     entry_url: str,
     *,
+    allow_empty_baseline_for_debug: bool = False,
     request_timeout_seconds: int = _DEFAULT_TIMEOUT_SECONDS,
     max_extracted_file_bytes: int = _DEFAULT_MAX_EXTRACTED_BYTES,
     file_retry_count: int = _DEFAULT_RETRY_COUNT,
@@ -99,13 +100,21 @@ def write_hotupdate_runtime_inputs(
     max_concurrent_downloads: int = _DEFAULT_CONCURRENT_DOWNLOADS,
 ) -> None:
     """生成安装包头内清单和供 Core 读取的 hotupdate.json。"""
-    version = _validate_package_version(package_version)
+    if allow_empty_baseline_for_debug:
+        if package_version != 0:
+            raise ValueError("空逻辑基线测试的 package_version 必须为 0")
+        version = 0
+    else:
+        version = _validate_package_version(package_version)
     validated_entry_url = validate_entry_url(entry_url)
-    internal_manifest = create_internal_file_list(source_dir, version)
+    internal_manifest = (
+        b"" if allow_empty_baseline_for_debug else create_internal_file_list(source_dir, version)
+    )
     config = {
         "enabled": True,
         "entryUrl": validated_entry_url,
         "packageVersion": version,
+        "allowEmptyBaselineForDebug": allow_empty_baseline_for_debug,
         "requestTimeoutSeconds": request_timeout_seconds,
         "maxExtractedFileBytes": max_extracted_file_bytes,
         "fileRetryCount": file_retry_count,

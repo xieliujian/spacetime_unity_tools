@@ -24,9 +24,12 @@ import shutil
 import struct
 import subprocess
 import sys
+import tarfile
+import tempfile
 import zlib
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 MODULE_DIR = Path(__file__).resolve().parent
 BUILD_SRC = MODULE_DIR.parent / "src"
@@ -34,6 +37,10 @@ if str(BUILD_SRC) not in sys.path:
     sys.path.insert(0, str(BUILD_SRC))
 from package.csc_rsp import debug_define_response_file  # noqa: E402
 from platform_config import github_git_config_args, load_platform, remote_url_for_host  # noqa: E402
+from resource_hotupdate.package_inputs import (  # noqa: E402
+    validate_entry_url,
+    write_hotupdate_runtime_inputs,
+)
 
 TEMPLATE_SUBMODULES = (
     "client/spacetime_unity_tools",
@@ -58,6 +65,23 @@ IOS_LEGACY_LAUNCH_IMAGE_PATTERN = "LaunchScreen-*.png"
 LOG_SUFFIX = "_ios.log"
 LOG_TAIL_LINES = 40
 TRUE_VALUES = {"1", "true", "yes", "on"}
+RESOURCE_COMMIT_PATTERN = re.compile(r"^[0-9a-fA-F]{40}$")
+RESOURCE_COMMIT_ENV = "RESOURCE_COMMIT"
+RESOURCE_VERSION_ENV = "RESOURCE_VERSION"
+HOTUPDATE_ENTRY_URL_ENV = "HOTUPDATE_ENTRY_URL"
+EMPTY_BASELINE_ENV = "HOTUPDATE_TEST_EMPTY_BASELINE"
+INT32_MAX = 2**31 - 1
+PACKAGE_EXCLUDED_NAMES = frozenset(
+    {
+        ".DS_Store",
+        ".git",
+        ".gitattributes",
+        ".github",
+        ".gitignore",
+        ".svn",
+        "README.md",
+    }
+)
 
 
 class IOSPackageDefaults:
@@ -257,8 +281,131 @@ def _configure_ios_automatic_signing(xcodeproj: Path) -> None:
     print("[run_package_ios] 已将 Xcode 工程切换为自动签名", flush=True)
 
 
-def _sync_resources(root: Path, work_root: Path) -> None:
-    """把 iOS 资源仓库同步到工程 StreamingAssets，Unity 会把它打进 Xcode 工程。"""
+def _read_package_hotupdate_inputs(
+    is_debug_enabled: bool,
+    allow_empty_baseline_for_debug: bool,
+) -> tuple[str, int, str]:
+    """读取并校验 iOS 打包所需的固定资源提交、版本和入口地址。"""
+    if allow_empty_baseline_for_debug and not is_debug_enabled:
+        raise RuntimeError("HOTUPDATE_TEST_EMPTY_BASELINE 只允许 Debug 构建")
+
+    commit = os.environ.get(RESOURCE_COMMIT_ENV, "").strip()
+    if RESOURCE_COMMIT_PATTERN.fullmatch(commit) is None:
+        raise RuntimeError("RESOURCE_COMMIT 必须是完整 40 位 Git 提交 SHA")
+
+    version_text = os.environ.get(RESOURCE_VERSION_ENV, "").strip()
+    try:
+        package_version = int(version_text)
+    except ValueError as error:
+        raise RuntimeError("RESOURCE_VERSION 必须是正整数") from error
+    if (
+        not 1 <= package_version <= INT32_MAX
+        or str(package_version) != version_text
+    ):
+        raise RuntimeError("RESOURCE_VERSION 必须是正整数")
+
+    entry_url = os.environ.get(HOTUPDATE_ENTRY_URL_ENV, "").strip()
+    if not entry_url:
+        raise RuntimeError("HOTUPDATE_ENTRY_URL 不能为空")
+    try:
+        entry_url = validate_entry_url(entry_url)
+    except ValueError as error:
+        raise RuntimeError(f"HOTUPDATE_ENTRY_URL 非法: {error}") from error
+    return commit.lower(), package_version, entry_url
+
+
+def _validate_entry_url_for_build(entry_url: str, is_debug_enabled: bool) -> None:
+    """Release 包只允许 HTTPS，Debug 测试包允许配置的内网 HTTP。"""
+    scheme = urlsplit(entry_url).scheme.lower()
+    if not is_debug_enabled and scheme == "http":
+        raise RuntimeError("Release 构建的 HOTUPDATE_ENTRY_URL 必须使用 HTTPS")
+
+
+def _clear_directory(directory: Path) -> None:
+    """清空打包生成的 StreamingAssets，避免旧提交资源进入内部清单。"""
+    if not directory.is_dir():
+        return
+    for item in directory.iterdir():
+        if item.is_dir() and not item.is_symlink():
+            shutil.rmtree(item)
+        else:
+            item.unlink()
+
+
+def _extract_git_archive(archive_path: Path, export_dir: Path) -> None:
+    """把 Git tar 归档安全解包到临时目录，并拒绝链接和逃逸路径。"""
+    with tarfile.open(archive_path, "r:") as archive:
+        for member in archive.getmembers():
+            member_path = PurePosixPath(member.name)
+            has_escape = (
+                member_path.is_absolute()
+                or "\\" in member.name
+                or any(part in {"", ".", ".."} for part in member_path.parts)
+            )
+            if has_escape:
+                raise ValueError("BuildRes 提交包含非法归档路径: " + member.name)
+            if member.issym() or member.islnk():
+                raise ValueError("BuildRes 提交不允许符号链接: " + member.name)
+            target_path = export_dir.joinpath(*member_path.parts)
+            if member.isdir():
+                target_path.mkdir(parents=True, exist_ok=True)
+                continue
+            if not member.isfile():
+                raise ValueError("BuildRes 提交包含不支持的归档成员: " + member.name)
+            source = archive.extractfile(member)
+            if source is None:
+                raise ValueError("BuildRes 归档成员无法读取: " + member.name)
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            with source, target_path.open("wb") as target:
+                shutil.copyfileobj(source, target)
+
+
+def _export_git_commit(
+    resource_dir: Path,
+    resource_commit: str,
+    export_root: Path,
+    git_base: list[str],
+) -> Path:
+    """从固定提交导出隔离资源树，避免工作副本残留文件入包。"""
+    archive_path = export_root / "source.tar"
+    export_dir = export_root / "content"
+    export_dir.mkdir()
+    _run(
+        [
+            *git_base,
+            "-C",
+            str(resource_dir),
+            "archive",
+            "--format=tar",
+            "--output",
+            str(archive_path),
+            resource_commit,
+        ],
+        resource_dir,
+    )
+    _extract_git_archive(archive_path, export_dir)
+    return export_dir
+
+
+def _copy_exported_resources(export_dir: Path, streaming_dir: Path) -> None:
+    """只复制固定提交中的资源内容，不携带仓库说明和忽略规则文件。"""
+    for item in export_dir.iterdir():
+        if item.name in PACKAGE_EXCLUDED_NAMES:
+            continue
+        target = streaming_dir / item.name
+        if item.is_dir():
+            shutil.copytree(
+                item,
+                target,
+                dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns(*PACKAGE_EXCLUDED_NAMES),
+            )
+        else:
+            shutil.copy2(item, target)
+
+
+def _sync_resources(root: Path, work_root: Path, resource_commit: str) -> None:
+    """把指定 iOS BuildRes 提交物化到 StreamingAssets，Unity 会将它打进 IPA。"""
     platform_settings = load_platform("ios") or {}
     resource_repo = remote_url_for_host(
         platform_settings.get("resource_repo", IOSPackageDefaults.RESOURCE_REPO)
@@ -269,21 +416,49 @@ def _sync_resources(root: Path, work_root: Path) -> None:
     is_repo_exists = (resource_dir / ".git").exists()
     if is_repo_exists:
         _run([*git_base, "-C", str(resource_dir), "fetch", "origin", "main"], resource_dir)
-        _run([*git_base, "-C", str(resource_dir), "reset", "--hard", "origin/main"], resource_dir)
     else:
         _run([*git_base, "clone", "--branch", "main", resource_repo, str(resource_dir)], work_root)
+    _run([*git_base, "-C", str(resource_dir), "checkout", "--force", resource_commit], resource_dir)
+    _run([*git_base, "-C", str(resource_dir), "clean", "-fd"], resource_dir)
+    completed = subprocess.run(
+        [*git_base, "-C", str(resource_dir), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    if completed.stdout.strip().lower() != resource_commit.lower():
+        raise RuntimeError("iOS 资源提交校验失败")
 
     streaming_dir = root / STREAMING_RELATIVE
-    streaming_dir.mkdir(parents=True, exist_ok=True)
-    for item in resource_dir.iterdir():
-        if item.name == ".git":
-            continue
-        target = streaming_dir / item.name
-        if item.is_dir():
-            shutil.copytree(item, target, dirs_exist_ok=True)
-        else:
-            shutil.copy2(item, target)
+    with tempfile.TemporaryDirectory(prefix=resource_dir_name + ".export-", dir=work_root) as temp_root:
+        export_dir = _export_git_commit(
+            resource_dir, resource_commit, Path(temp_root), git_base
+        )
+        streaming_dir.mkdir(parents=True, exist_ok=True)
+        _clear_directory(streaming_dir)
+        _copy_exported_resources(export_dir, streaming_dir)
     print("[run_package_ios] 资源已同步到 " + str(streaming_dir), flush=True)
+
+
+def _write_hotupdate_runtime_inputs(
+    root: Path,
+    package_version: int,
+    entry_url: str,
+    allow_empty_baseline_for_debug: bool,
+) -> None:
+    """把热更运行配置和最终包内清单写入 iOS StreamingAssets。"""
+    effective_version = 0 if allow_empty_baseline_for_debug else package_version
+    write_hotupdate_runtime_inputs(
+        root / STREAMING_RELATIVE,
+        effective_version,
+        entry_url,
+        allow_empty_baseline_for_debug=allow_empty_baseline_for_debug,
+    )
+    print(
+        "[run_package_ios] 已生成 hotupdate.json 与 internal_file_list.txt，"
+        f"逻辑基线 {effective_version}，空基线测试={allow_empty_baseline_for_debug}",
+        flush=True,
+    )
 
 
 def _find_xcodeproj(project_dir: Path) -> Path:
@@ -298,6 +473,23 @@ def _find_xcodeproj(project_dir: Path) -> Path:
     if recursive_candidates:
         return recursive_candidates[0]
     raise RuntimeError(f"Unity 导出目录中没有找到 .xcodeproj：{project_dir}")
+
+
+def _configure_ios_hotupdate_network(project_dir: Path, is_debug_enabled: bool) -> None:
+    """只在 Debug 包允许访问内网 HTTP 更新服务，并声明本地网络用途。"""
+    if not is_debug_enabled:
+        return
+    info_path = project_dir / IOS_LAUNCH_INFO_PLIST
+    if not info_path.is_file():
+        raise RuntimeError(f"Xcode 工程缺少 Info.plist：{info_path}")
+    with info_path.open("rb") as info_file:
+        info = plistlib.load(info_file)
+    transport = dict(info.get("NSAppTransportSecurity", {}))
+    transport["NSAllowsArbitraryLoads"] = True
+    info["NSAppTransportSecurity"] = transport
+    info["NSLocalNetworkUsageDescription"] = "用于连接局域网资源更新测试服务"
+    with info_path.open("wb") as info_file:
+        plistlib.dump(info, info_file, sort_keys=False)
 
 
 def _apply_ios_launch_screen_background(project_dir: Path, build_version: str) -> None:
@@ -764,10 +956,24 @@ def main() -> int:
     configuration = os.environ.get(
         "IOS_XCODE_CONFIGURATION", "Debug" if is_debug_enabled else "Release"
     ).strip()
+    allow_empty_baseline_for_debug = _is_enabled(EMPTY_BASELINE_ENV, "false")
 
     try:
         xcode_max_versions = _read_positive_int_env(
             "IOS_XCODE_MAX_VERSIONS", IOSPackageDefaults.XCODE_MAX_VERSIONS
+        )
+        resource_commit, resource_version, entry_url = _read_package_hotupdate_inputs(
+            is_debug_enabled, allow_empty_baseline_for_debug
+        )
+        _validate_entry_url_for_build(entry_url, is_debug_enabled)
+        print(
+            "[run_package_ios] 固定资源提交={0}，资源版本={1}，入口={2}，空基线测试={3}".format(
+                resource_commit,
+                resource_version,
+                entry_url,
+                allow_empty_baseline_for_debug,
+            ),
+            flush=True,
         )
         git_command = ["git", *github_git_config_args()]
         if os.name == "nt":
@@ -776,7 +982,13 @@ def main() -> int:
             ["submodule", "update", "--init", "--force", "--recursive", *TEMPLATE_SUBMODULES]
         )
         _run(git_command, root)
-        _sync_resources(root, work_root)
+        _sync_resources(root, work_root, resource_commit)
+        _write_hotupdate_runtime_inputs(
+            root,
+            resource_version,
+            entry_url,
+            allow_empty_baseline_for_debug,
+        )
 
         out_dir.mkdir(parents=True, exist_ok=True)
         removed_xcode_exports = _prune_xcode_exports(
@@ -818,6 +1030,7 @@ def main() -> int:
 
         xcodeproj = _find_xcodeproj(project_dir)
         bundle_build_version = build_number if build_number.isdigit() else timestamp.replace("_", "")
+        _configure_ios_hotupdate_network(project_dir, is_debug_enabled)
         _apply_ios_launch_screen_background(project_dir, bundle_build_version)
         is_project_only = _is_enabled("IOS_EXPORT_PROJECT_ONLY", "false")
         if is_project_only:

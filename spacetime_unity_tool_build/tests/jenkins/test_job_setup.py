@@ -159,6 +159,24 @@ def test_ios_package_job_uses_shell_macos_node_and_debug_parameters() -> None:
     assert "out/ios/**/*.ipa" not in xml
 
 
+def test_ios_package_job_binds_resource_inputs_and_empty_baseline_default_off() -> None:
+    """iOS 打包必须显式绑定资源身份，空逻辑基线测试默认关闭。"""
+    xml = JOB_SETUP.build_job_xml(
+        JOB_SETUP.PRESETS["ios_pkg"], "/Users/example/python3", "auto", "macos"
+    )
+
+    for parameter_name in (
+        "RESOURCE_COMMIT",
+        "RESOURCE_VERSION",
+        "HOTUPDATE_ENTRY_URL",
+        "HOTUPDATE_TEST_EMPTY_BASELINE",
+    ):
+        assert f"<name>{parameter_name}</name>" in xml
+    empty_baseline_start = xml.index("<name>HOTUPDATE_TEST_EMPTY_BASELINE</name>")
+    empty_baseline_end = xml.index("</hudson.model.BooleanParameterDefinition>", empty_baseline_start)
+    assert "<defaultValue>false</defaultValue>" in xml[empty_baseline_start:empty_baseline_end]
+
+
 def test_ios_signed_job_exports_apple_signing_environment() -> None:
     """验证签名 iOS 任务把 Team ID 和签名模式写入 Jenkins Shell 步骤。"""
     command = JOB_SETUP.build_command(
