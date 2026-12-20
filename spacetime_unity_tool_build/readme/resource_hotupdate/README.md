@@ -1,6 +1,6 @@
 # 资源热更新构建与发布设计
 
-> 状态：分层实施中。第一层协议与离线发布核心、第二层 Git 发布及 Jenkins Upload 入口/自动触发已实现；任务尚未部署到当前 Jenkins 实例，localpatchserver、Core 运行时和 LaunchShell UI 仍未完成，不能把整体方案视为可用。
+> 状态：分层实施中。第一层协议与离线发布核心、第二层 Git 发布及 Jenkins Upload 已实现，Android 手动和自动发布已完成真实 Jenkins 回读验收；iOS 与安全凭据模式待实测，localpatchserver 新版镜像、Core 运行时和 LaunchShell UI 仍未完成，不能把整体方案视为可用。
 
 ## 文档索引
 
@@ -62,5 +62,5 @@
 
 尚未实现：
 
-- 当前 Jenkins 实例部署、真实凭据装配和端到端队列验证。
+- iOS Upload、跨平台并发和安全凭据模式的真实验收。
 - 后续镜像、客户端和 UI 层。

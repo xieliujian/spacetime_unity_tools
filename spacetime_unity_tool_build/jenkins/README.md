@@ -119,6 +119,26 @@ Unity 日志写到工作区 `log/` 目录，文件名是 `{构建号}_other_shad
 
 Jenkins 上每次 Shader 打包会先清空 Library/ShaderCache，强制重新编译 Shader 变体；设置 BUILD_SHADER_KEEP_CACHE=true 可以保留缓存加速。
 
+## Android 热更闭环实测记录
+
+2026-12-20 在当前本地 Jenkins 完成以下实测：
+
+1. 部署 `spacetime_template_Android_Res_Upload` 与 `spacetime_template_iOS_Res_Upload`，两个任务均为单并发，JDK/控制器不绑定 `macos` 节点。
+2. 手动执行 Android Upload `#1`：
+   - `RESOURCE_COMMIT=547d2f054b01f27534f073f0f4b318a709c40b98`，`SOURCE_JOB`、`SOURCE_BUILD_NO` 留空。
+   - 发布 `version_1`，32 个新增对象，CDN 提交 `d06730a`，状态提交 `edf85d5`。
+   - 回读确认 `entry.json` 指向 `FileListNo=1`，清单 32 行，全部对象大小与 MD5 正确，状态仓库 blob 与完整清单字节一致。
+3. Android UI 构建 `#15` 完成 Unity 和 UI 打包并推送 BuildRes 提交 `0ab31f4`，但首次自动触发失败。
+   - 原因：`UrllibHttpTransport` 未在获取 CSRF crumb 和 POST 触发之间保留 Jenkins `JSESSIONID` Cookie。
+   - 修复：每个 transport 使用独立 CookieJar opener，提交 `fbab7fa`，增加本地 HTTP 会话绑定回归测试。
+   - `#15` 在 Jenkins 中保持失败记录，已推送的资源提交由后续自动 Upload 发布。
+4. Android 音效构建 `#6` 成功并自动触发 Android Upload：
+   - 自动解析当前 BuildRes `0ab31f4`，排队并执行 Upload `#2`。
+   - 发布 `version_2`，9 个变化、23 个未变化、0 个删除，CDN 提交 `88d88d6`，状态提交 `9a6d268`。
+   - `version_1` 保持保留，入口切换为 `FileListNo=2`，状态仓库 blob 与新完整清单一致。
+
+本地核对目录为 `D:\xieliujian\spacetime_game_template_res_cdn` 和 `D:\xieliujian\spacetime_game_template_res_publish_state`，均已快进到上述远端提交。iOS Upload 和跨平台同时发布尚未执行真实验收。Upload 任务当前仍会输出 `ArtifactArchiver` 的 `log/**` 空匹配告警，此告警不属于发布失败。
+
 ## 注意
 
 - 构建描述依赖 Jenkins 插件 description-setter。
