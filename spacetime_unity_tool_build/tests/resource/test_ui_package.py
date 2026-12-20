@@ -73,6 +73,50 @@ def test_pack_atlases_uses_max_size_compatible_with_macos_binary(
     assert "--max-height" not in captured
 
 
+def test_pack_atlases_discovers_login_panel_and_skips_internal_backgrounds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """验证登录控件走正常面板图集目录，内部登录背景不会被整目录打包。"""
+    project = tmp_path / "art_ui"
+    sources = {
+        project / "Assets" / "UI" / "BagPanel" / "Atlas" / "panel.png": "bag",
+        project
+        / "Assets"
+        / "UI"
+        / "LoginFormalPanel"
+        / "Atlas"
+        / "logo.png": "login",
+        project
+        / "Assets"
+        / "UI"
+        / "Internal"
+        / "Login"
+        / "LoginBackground.jpg": "background",
+    }
+    for path in sources:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"image")
+    fake_packer = tmp_path / "TexturePacker"
+    fake_packer.write_text("", encoding="utf-8")
+    commands: list[list[str]] = []
+
+    def fake_run(command: list[str], check: bool) -> None:
+        commands.append(command)
+        sheet = Path(command[command.index("--sheet") + 1])
+        data = Path(command[command.index("--data") + 1])
+        sheet.write_bytes(b"")
+        data.write_text(f"{sheet.stem};1;4;8;8;0.5;0.5\n", encoding="utf-8")
+
+    monkeypatch.setattr("resource.ui_package.subprocess.run", fake_run)
+
+    assert pack_atlases(project, fake_packer) == 2
+    sheets = {
+        Path(command[command.index("--sheet") + 1]).name for command in commands
+    }
+    assert sheets == {"BagPanel.png", "LoginFormalPanel.png"}
+    assert all("Internal/Login" not in str(command) for command in commands)
+
+
 def test_patch_tpsheet_writes_pivot_and_border(tmp_path: Path) -> None:
     """验证 tpsheet 补丁写入源贴图的 pivot 与九宫格边框。"""
     source_dir = tmp_path / "GMBoxPanel"
