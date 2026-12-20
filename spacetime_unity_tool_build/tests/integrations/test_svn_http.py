@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-import integrations.http as http_module
 from core.errors import ToolExecutionError
 from integrations.http import UrllibHttpTransport
 from configuration.model import SecretRef
@@ -213,12 +212,13 @@ def test_svn_provider_closes_lease_when_process_runner_fails(tmp_path: Path) -> 
 def test_urllib_transport_rejects_response_over_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     """验证 HTTP 传输在读取前后都执行响应大小限制。"""
 
-    def fake_urlopen(_request: object, **_kwargs: Any) -> _Response:
+    def fake_open(_request: object, **_kwargs: Any) -> _Response:
         """返回固定的超限响应。"""
         return _Response()
 
-    monkeypatch.setattr(http_module.urllib_request, "urlopen", fake_urlopen)
+    transport = UrllibHttpTransport()
+    monkeypatch.setattr(transport._opener, "open", fake_open)
     with pytest.raises(ToolExecutionError, match="响应超过"):
-        UrllibHttpTransport().send(
+        transport.send(
             HttpRequest(HttpMethod.GET, "https://example.test", max_response_bytes=1)
         )

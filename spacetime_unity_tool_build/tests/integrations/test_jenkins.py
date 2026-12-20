@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+
 import pytest
 
 from configuration.model import SecretRef
+from integrations.http import UrllibHttpTransport
 from integrations.jenkins import JenkinsJobClient
 from ports.ci import CiJobRequest
 from ports.http import HttpRequest, HttpResponse, SecretHttpTarget
@@ -188,3 +192,60 @@ def test_jenkins_client_falls_back_when_crumb_endpoint_is_disabled() -> None:
     assert handle.queue_id == "9"
     assert len(transport.requests) == 2
     assert all(len(request.secret_bindings) == 0 for request in transport.requests)
+
+
+def test_jenkins_client_keeps_crumb_session_cookie_between_http_requests() -> None:
+    """验证真实 HTTP 传输在取 crumb 与触发之间保留 JSESSIONID 会话 Cookie。"""
+    class Handler(BaseHTTPRequestHandler):
+        """模拟绑定会话 Cookie 并校验 CSRF crumb 的 Jenkins。"""
+
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler 固定回调名
+            """返回 Crumb 并为当前客户端建立会话 Cookie。"""
+            if self.path != "/crumbIssuer/api/json":
+                self.send_error(404)
+                return
+            body = b'{"crumbRequestField":"Jenkins-Crumb","crumb":"crumb-cookie"}'
+            self.send_response(200)
+            self.send_header("Set-Cookie", "JSESSIONID=test-session; Path=/")
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler 固定回调名
+            """要求同一会话 Cookie 和 crumb 后返回 Jenkins 队列 Location。"""
+            cookie = self.headers.get("Cookie", "")
+            crumb = self.headers.get("Jenkins-Crumb", "")
+            has_session = "JSESSIONID=test-session" in cookie
+            if not has_session or crumb != "crumb-cookie":
+                self.send_error(403)
+                return
+            self.send_response(201)
+            self.send_header("Location", "/queue/item/12/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, _format: str, *args: object) -> None:
+            """禁止测试服务器向标准错误输出访问日志。"""
+            del args
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        client = JenkinsJobClient(
+            f"http://{host}:{port}",
+            UrllibHttpTransport(),
+        )
+        handle = client.trigger_parameterized_with_crumb(
+            CiJobRequest("upload-job", (("PLATFORM", "android"),), "cookie-test")
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    assert handle.queue_id == "12"
