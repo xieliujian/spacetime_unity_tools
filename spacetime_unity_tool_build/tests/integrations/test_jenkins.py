@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from typing import cast
 
 import pytest
 
@@ -211,6 +212,7 @@ def test_jenkins_client_keeps_crumb_session_cookie_between_http_requests() -> No
             self.send_header("Set-Cookie", "JSESSIONID=test-session; Path=/")
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
@@ -218,6 +220,8 @@ def test_jenkins_client_keeps_crumb_session_cookie_between_http_requests() -> No
             """要求同一会话 Cookie 和 crumb 后返回 Jenkins 队列 Location。"""
             cookie = self.headers.get("Cookie", "")
             crumb = self.headers.get("Jenkins-Crumb", "")
+            content_length = int(self.headers.get("Content-Length", "0"))
+            self.rfile.read(content_length)
             has_session = "JSESSIONID=test-session" in cookie
             if not has_session or crumb != "crumb-cookie":
                 self.send_error(403)
@@ -225,17 +229,18 @@ def test_jenkins_client_keeps_crumb_session_cookie_between_http_requests() -> No
             self.send_response(201)
             self.send_header("Location", "/queue/item/12/")
             self.send_header("Content-Length", "0")
+            self.send_header("Connection", "close")
             self.end_headers()
 
-        def log_message(self, _format: str, *args: object) -> None:
+        def log_message(self, format: str, *args: object) -> None:
             """禁止测试服务器向标准错误输出访问日志。"""
-            del args
+            del format, args
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        host, port = server.server_address
+        host, port = cast(tuple[str, int], server.server_address)
         client = JenkinsJobClient(
             f"http://{host}:{port}",
             UrllibHttpTransport(),
