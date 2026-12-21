@@ -32,7 +32,8 @@ LOG_KEEP_COUNT = 25
 TEXTURE_PACKER_RELATIVE = "tools/texturepacker/win/TexturePacker.exe"
 TEXTURE_PACKER_ROOT_RELATIVE = "tools/texturepacker"
 ATLAS_OUTPUT_DIR = "Assets/UI/Atlas"
-ATLAS_SOURCE_GLOB = "Assets/UI/*/Atlas"
+ATLAS_SOURCE_GLOB = "Assets/UI/AtlasResources/*"
+PREFAB_ROOT_DIR = "Assets/Resources/PanelUI"
 MAX_ATLAS_SIZE = 1024
 UI_COMMIT_PATHS = ("ui", "assetbundledb_ui.txt")
 NON_UI_OUTPUT_PATHS = (
@@ -211,7 +212,7 @@ def resolve_texture_packer() -> Path | None:
 
 
 def pack_atlases(project_dir: Path, texture_packer: Path | None) -> int:
-    """按面板目录逐个打图集，输出到 Assets/UI/Atlas。"""
+    """按 AtlasResources 下的面板目录逐个打图集，输出到本地 Assets/UI/Atlas。"""
     sources = [path for path in sorted(project_dir.glob(ATLAS_SOURCE_GLOB))
                if path.is_dir() and any(path.glob("*.png"))]
     if not sources:
@@ -225,7 +226,7 @@ def pack_atlases(project_dir: Path, texture_packer: Path | None) -> int:
     output_dir.mkdir(parents=True, exist_ok=True)
     packed_count = 0
     for source in sources:
-        panel_name = source.parent.name
+        panel_name = source.name
         sheet_path = output_dir / (panel_name + ".png")
         data_path = output_dir / (panel_name + ".tpsheet")
         command = [
@@ -251,9 +252,9 @@ def pack_atlases(project_dir: Path, texture_packer: Path | None) -> int:
 
 
 def list_clean_prefabs(project_dir: Path) -> list[str]:
-    """列出当前工作区里没有改动的 prefab，构建后只还原这些。"""
+    """列出 PanelUI 工作区里没有改动的 prefab，构建后只还原这些。"""
     listed = subprocess.run(
-        ["git", "-C", str(project_dir), "ls-files", "--", "Assets/UI"],
+        ["git", "-C", str(project_dir), "ls-files", "--", PREFAB_ROOT_DIR],
         capture_output=True,
         text=True,
         check=False,

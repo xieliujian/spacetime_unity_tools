@@ -51,7 +51,7 @@ def test_pack_atlases_uses_max_size_compatible_with_macos_binary(
 ) -> None:
     """验证图集命令使用兼容版的 --max-size，且不再传 --max-width/--max-height。"""
     project = tmp_path / "art_ui"
-    source = project / "Assets" / "UI" / "BagPanel" / "Atlas"
+    source = project / "Assets" / "UI" / "AtlasResources" / "BagPanel"
     source.mkdir(parents=True)
     (source / "bg.png").write_bytes(b"png")
     fake_packer = tmp_path / "TexturePacker"
@@ -79,18 +79,24 @@ def test_pack_atlases_discovers_login_panel_and_skips_internal_backgrounds(
     """验证登录控件走正常面板图集目录，内部登录背景不会被整目录打包。"""
     project = tmp_path / "art_ui"
     sources = {
-        project / "Assets" / "UI" / "BagPanel" / "Atlas" / "panel.png": "bag",
         project
         / "Assets"
         / "UI"
-        / "LoginFormalPanel"
-        / "Atlas"
+        / "AtlasResources"
+        / "BagPanel"
+        / "panel.png": "bag",
+        project
+        / "Assets"
+        / "UI"
+        / "AtlasResources"
+        / "LoginPanel"
         / "logo.png": "login",
         project
         / "Assets"
-        / "UI"
-        / "Internal"
-        / "Login"
+        / "Resources"
+        / "PanelUI"
+        / "LoginPanel"
+        / "Background"
         / "LoginBackground.jpg": "background",
     }
     for path in sources:
@@ -113,8 +119,8 @@ def test_pack_atlases_discovers_login_panel_and_skips_internal_backgrounds(
     sheets = {
         Path(command[command.index("--sheet") + 1]).name for command in commands
     }
-    assert sheets == {"BagPanel.png", "LoginFormalPanel.png"}
-    assert all("Internal/Login" not in str(command) for command in commands)
+    assert sheets == {"BagPanel.png", "LoginPanel.png"}
+    assert all("PanelUI/LoginPanel/Background" not in str(command) for command in commands)
 
 
 def test_patch_tpsheet_writes_pivot_and_border(tmp_path: Path) -> None:
