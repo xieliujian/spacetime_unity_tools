@@ -93,7 +93,7 @@ def test_pack_atlases_discovers_login_panel_and_skips_internal_backgrounds(
         / "logo.png": "login",
         project
         / "Assets"
-        / "Resources"
+        / "UI"
         / "PanelUI"
         / "LoginPanel"
         / "Background"
