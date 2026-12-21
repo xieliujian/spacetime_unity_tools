@@ -214,6 +214,34 @@ def _format_source(metadata: ReleaseMetadata) -> str:
     return "manual"
 
 
+def _format_history_source(
+    source_job: str | None, source_build_no: int | None
+) -> str:
+    """生成适合 Jenkins 构建历史窄栏的简短来源标识。
+
+    参数：
+        source_job: 触发上传的完整 Jenkins 任务名。
+        source_build_no: 来源任务构建号。
+
+    返回：
+        自动上传时去掉平台资源任务公共前缀，保留模块名和构建号；
+        手工上传返回“手工上传”；其他任务名使用完整名称。
+
+    异常：
+        无。
+
+    约束与副作用：
+        纯字符串格式化；完整任务名仍由元数据和结构化控制台行保存。
+    """
+    if source_job is None or source_build_no is None:
+        return "手工上传"
+    for platform_label in ("Android", "iOS"):
+        prefix = f"spacetime_template_{platform_label}_Res_"
+        if source_job.startswith(prefix):
+            return f"{source_job[len(prefix):]}#{source_build_no}"
+    return f"{source_job}#{source_build_no}"
+
+
 def format_result_line(result: GitPublishResult) -> str:
     """生成 Jenkins description-setter 捕获的单行成功描述。
 
@@ -235,8 +263,11 @@ def format_result_line(result: GitPublishResult) -> str:
     platform_label = _PLATFORM_LABELS[metadata.platform]
     reuse_text = "，复用已有版本" if result.reused_existing else ""
     source_text = _format_source(metadata)
+    history_source = _format_history_source(
+        metadata.source_job, metadata.source_build_no
+    )
     line = (
-        f"成功：{platform_label} {metadata.version_dir}，"
+        f"来源：{history_source}；成功：{platform_label} {metadata.version_dir}，"
         f"FileListNo={metadata.file_list_no}{reuse_text}，"
         f"BuildRes={metadata.buildres_commit}，"
         f"Source={source_text}，"
@@ -269,9 +300,12 @@ def format_failure_line(
         raise TypeError("metadata 必须是 ReleaseMetadata")
     platform_label = _PLATFORM_LABELS[metadata.platform]
     source_text = _format_source(metadata)
+    history_source = _format_history_source(
+        metadata.source_job, metadata.source_build_no
+    )
     cdn_text = f"，CDN提交={cdn_commit}" if cdn_commit is not None else ""
     line = (
-        f"失败：{platform_label} {metadata.version_dir}，"
+        f"来源：{history_source}；失败：{platform_label} {metadata.version_dir}，"
         f"FileListNo={metadata.file_list_no}{cdn_text}，"
         f"BuildRes={metadata.buildres_commit}，"
         f"Source={source_text}，"
@@ -302,8 +336,11 @@ def format_request_failure_line(request: GitPublishRequest) -> str:
         source_text = f"{request.source_job}#{request.source_build_no}"
     else:
         source_text = "manual"
+    history_source = _format_history_source(
+        request.source_job, request.source_build_no
+    )
     line = (
-        f"失败：{platform_label} Upload#{request.upload_build_no}，"
+        f"来源：{history_source}；失败：{platform_label} Upload#{request.upload_build_no}，"
         f"BuildRes={request.buildres.commit}，"
         f"Source={source_text}，"
         f"Upload={request.upload_job}#{request.upload_build_no}"

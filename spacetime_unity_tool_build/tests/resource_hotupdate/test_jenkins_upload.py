@@ -155,7 +155,7 @@ def test_upload_audit_output_contains_all_jenkins_source_fields(tmp_path: Path) 
     description = format_result_line(result)
     console = "\n".join(format_console_lines(result))
 
-    assert description.startswith("成功：Android version_7")
+    assert description.startswith("来源：UI#1119；成功：Android version_7")
     assert "FileListNo=7" in description
     assert f"BuildRes={_COMMIT}" in description
     assert "Source=spacetime_template_Android_Res_UI#1119" in description
@@ -202,7 +202,7 @@ def test_upload_failure_line_keeps_version_and_source_identity() -> None:
 
     line = format_failure_line(metadata, cdn_commit="3" * 40)
 
-    assert line.startswith("失败：Android version_7")
+    assert line.startswith("来源：UI#1119；失败：Android version_7")
     assert "FileListNo=7" in line
     assert f"BuildRes={_COMMIT}" in line
     assert "Source=spacetime_template_Android_Res_UI#1119" in line
@@ -222,7 +222,7 @@ def test_request_failure_line_keeps_identity_before_version_allocation(
 
     line = format_request_failure_line(request)
 
-    assert line.startswith("失败：Android Upload#2770")
+    assert line.startswith("来源：UI#1119；失败：Android Upload#2770")
     assert f"BuildRes={_COMMIT}" in line
     assert "Source=spacetime_template_Android_Res_UI#1119" in line
     assert "Upload=spacetime_template_Android_Res_Upload#2770" in line
