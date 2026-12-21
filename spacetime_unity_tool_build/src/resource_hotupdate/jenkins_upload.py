@@ -243,13 +243,14 @@ def _format_history_source(
 
 
 def format_result_line(result: GitPublishResult) -> str:
-    """生成 Jenkins description-setter 捕获的单行成功描述。
+    """生成 Jenkins description-setter 捕获的高亮成功描述。
 
     参数：
         result: 已完成的 Git 发布结果。
 
     返回：
-        包含平台、版本、完整 BuildRes SHA 和 Source/Upload 身份的中文摘要。
+        以绿色勾号突出显示来源模块构建号，并包含平台、版本、完整 BuildRes SHA 和
+        Source/Upload 身份的中文摘要。
 
     异常：
         非 ``GitPublishResult`` 时抛出 ``TypeError``。
@@ -267,7 +268,7 @@ def format_result_line(result: GitPublishResult) -> str:
         metadata.source_job, metadata.source_build_no
     )
     line = (
-        f"来源：{history_source}；成功：{platform_label} {metadata.version_dir}，"
+        f"✅ {history_source}；成功：{platform_label} {metadata.version_dir}，"
         f"FileListNo={metadata.file_list_no}{reuse_text}，"
         f"BuildRes={metadata.buildres_commit}，"
         f"Source={source_text}，"
@@ -281,14 +282,15 @@ def format_failure_line(
     *,
     cdn_commit: str | None = None,
 ) -> str:
-    """生成保留既定版本身份的 Jenkins 失败描述。
+    """生成保留既定版本身份并高亮来源的 Jenkins 失败描述。
 
     参数：
         metadata: 已生成版本号与来源记录的发布元数据。
         cdn_commit: 已推送到 CDN 的提交；尚未推送时为空。
 
     返回：
-        包含平台、版本、完整 BuildRes 提交、来源和可选 CDN 提交的中文摘要。
+        以红色叉号突出显示来源模块构建号，并包含平台、版本、完整 BuildRes 提交、来源
+        和可选 CDN 提交的中文摘要。
 
     异常：
         非 ``ReleaseMetadata`` 时抛出 ``TypeError``。
@@ -305,7 +307,7 @@ def format_failure_line(
     )
     cdn_text = f"，CDN提交={cdn_commit}" if cdn_commit is not None else ""
     line = (
-        f"来源：{history_source}；失败：{platform_label} {metadata.version_dir}，"
+        f"❌ {history_source}；失败：{platform_label} {metadata.version_dir}，"
         f"FileListNo={metadata.file_list_no}{cdn_text}，"
         f"BuildRes={metadata.buildres_commit}，"
         f"Source={source_text}，"
@@ -315,13 +317,14 @@ def format_failure_line(
 
 
 def format_request_failure_line(request: GitPublishRequest) -> str:
-    """生成尚未分配版本时的 Jenkins 失败描述。
+    """生成尚未分配版本时仍高亮来源的 Jenkins 失败描述。
 
     参数：
         request: 已通过参数校验的 Git 发布请求。
 
     返回：
-        包含平台、BuildRes 提交、Source 与 Upload 身份的失败摘要。
+        以红色叉号突出显示来源模块构建号，并包含平台、BuildRes 提交、Source 与 Upload
+        身份的失败摘要。
 
     异常：
         非 ``GitPublishRequest`` 时抛出 ``TypeError``。
@@ -340,7 +343,7 @@ def format_request_failure_line(request: GitPublishRequest) -> str:
         request.source_job, request.source_build_no
     )
     line = (
-        f"来源：{history_source}；失败：{platform_label} Upload#{request.upload_build_no}，"
+        f"❌ {history_source}；失败：{platform_label} Upload#{request.upload_build_no}，"
         f"BuildRes={request.buildres.commit}，"
         f"Source={source_text}，"
         f"Upload={request.upload_job}#{request.upload_build_no}"
