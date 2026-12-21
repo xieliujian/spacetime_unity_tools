@@ -16,13 +16,15 @@ ${FIELDS_DECLARE}
 
 ${PROPERTIES_DECLARE}
 
-        /// <summary> 从二进制流读取 </summary>
+        /// <summary>从二进制流读取当前行数据。</summary>
+        /// <param name="reader">已定位到当前行起点的数据流读取器。</param>
         public void ParseFromBin(DataStreamReader reader)
         {
 ${PARSE_BIN_BODY}
         }
 
-        /// <summary> 从文本行读取 </summary>
+        /// <summary>从制表符分隔的文本字段读取当前行数据。</summary>
+        /// <param name="fields">当前数据行拆分后的字段数组。</param>
         public void ParseFromTxt(string[] fields)
         {
 ${PARSE_TXT_BODY}

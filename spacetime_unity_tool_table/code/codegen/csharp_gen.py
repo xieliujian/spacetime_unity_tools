@@ -55,7 +55,7 @@ _CS_TXT_PARSE_MAP: dict[FieldType, str] = {
     FieldType.INT: "int.Parse(fields[{i}])",
     FieldType.INT64: "long.Parse(fields[{i}])",
     FieldType.FLOAT: "float.Parse(fields[{i}])",
-    FieldType.BOOL: 'fields[{i}] == "1" || fields[{i}].ToLower() == "true"',
+    FieldType.BOOL: "bool.Parse(fields[{i}])",
     FieldType.STRING: "fields[{i}]",
     FieldType.BYTE: "byte.Parse(fields[{i}])",
     FieldType.VECTOR2: "ParseVector2(fields[{i}])",
@@ -111,7 +111,8 @@ class CSharpGenerator(ICodeGenerator):
             cs_type = self._get_cs_type(f.field_type)
             priv_name = to_private_field(f.name)
             default = self._get_default_value(f.field_type)
-            lines.append(f"        {cs_type} {priv_name} = {default};")
+            comment = self._format_comment(f)
+            lines.append(f"        {cs_type} {priv_name} = {default}; // {comment}")
         return "\n".join(lines)
 
     def _build_properties_declare(self, fields: list[FieldInfo]) -> str:
@@ -121,10 +122,17 @@ class CSharpGenerator(ICodeGenerator):
             cs_type = self._get_cs_type(f.field_type)
             prop_name = to_camel_case(f.name)
             priv_name = to_private_field(f.name)
-            comment = f.comment or f.name
+            comment = self._format_comment(f)
             lines.append(f"        /// <summary>{comment}</summary>")
             lines.append(f"        public {cs_type} {prop_name} => {priv_name};")
         return "\n".join(lines)
+
+    @staticmethod
+    def _format_comment(field: FieldInfo) -> str:
+        """把 Excel 字段注释整理为单行，避免破坏生成代码布局。"""
+        comment = field.comment or field.name
+        normalized = comment.replace("\r", " ").replace("\n", " ").strip()
+        return normalized
 
     def _build_parse_bin_body(self, fields: list[FieldInfo]) -> str:
         """构建二进制解析方法体（12 空格缩进）。"""

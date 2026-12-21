@@ -12,7 +12,9 @@ namespace ST.Table
     /// </summary>
     public partial class TD_${CLASS_NAME}Table
     {
-        static TD_${CLASS_NAME}Table s_Instance;
+        static TD_${CLASS_NAME}Table s_Instance; // 全局表管理器实例
+
+        /// <summary>获取全局表管理器实例，首次访问时创建。</summary>
         public static TD_${CLASS_NAME}Table S
         {
             get
@@ -26,62 +28,87 @@ namespace ST.Table
             }
         }
 
-        Dictionary<${KEY_TYPE}, TD_${CLASS_NAME}> m_DataDict = new();
-        List<TD_${CLASS_NAME}> m_DataList = new();
+        Dictionary<${KEY_TYPE}, TD_${CLASS_NAME}> m_DataDict =
+            new Dictionary<${KEY_TYPE}, TD_${CLASS_NAME}>(); // 按主键索引的表数据
+        List<TD_${CLASS_NAME}> m_DataList = new List<TD_${CLASS_NAME}>(); // 按导表顺序保存的表数据
 
+        /// <summary>按主键索引的表数据字典。</summary>
         public Dictionary<${KEY_TYPE}, TD_${CLASS_NAME}> dataDict => m_DataDict;
+
+        /// <summary>按导表顺序保存的全部表数据。</summary>
         public List<TD_${CLASS_NAME}> dataList => m_DataList;
 
+        /// <summary>按主键查询一行数据，缺失时返回 null。</summary>
+        /// <param name="id">表主键。</param>
+        /// <returns>匹配的数据行；不存在时为 null。</returns>
         public TD_${CLASS_NAME} GetById(${KEY_TYPE} id)
         {
-            m_DataDict.TryGetValue(id, out var data);
+            TD_${CLASS_NAME} data;
+            m_DataDict.TryGetValue(id, out data);
             return data;
         }
 
+        /// <summary>从二进制流读取指定数量的数据行。</summary>
+        /// <param name="reader">已定位到首行的数据流读取器。</param>
+        /// <param name="rowCount">需要读取的数据行数。</param>
         public void ParseFromBin(DataStreamReader reader, int rowCount)
         {
-            for (int i = 0; i < rowCount; i++)
+            for (int i = 0; i < rowCount; ++i)
             {
-                var data = new TD_${CLASS_NAME}();
+                TD_${CLASS_NAME} data = new TD_${CLASS_NAME}();
                 data.ParseFromBin(reader);
                 m_DataList.Add(data);
                 m_DataDict[data.${KEY_PROP}] = data;
             }
         }
 
+        /// <summary>解析文本表内容并追加到当前表数据。</summary>
+        /// <param name="content">包含表头与数据行的完整文本。</param>
         public void ParseFromTxt(string content)
         {
-            var lines = content.Split('\n');
-            for (int i = 3; i < lines.Length; i++)
+            string[] lines = content.Split('\n');
+            for (int i = 3; i < lines.Length; ++i)
             {
-                var line = lines[i].TrimEnd('\r');
-                if (string.IsNullOrEmpty(line)) continue;
-                var fields = line.Split('\t');
-                var data = new TD_${CLASS_NAME}();
+                // 文本表固定三行表头，后续每行对应一条记录。
+                string line = lines[i].TrimEnd('\r');
+                bool isLineEmpty = string.IsNullOrEmpty(line);
+                if (isLineEmpty)
+                {
+                    continue;
+                }
+
+                string[] fields = line.Split('\t');
+                TD_${CLASS_NAME} data = new TD_${CLASS_NAME}();
                 data.ParseFromTxt(fields);
                 m_DataList.Add(data);
                 m_DataDict[data.${KEY_PROP}] = data;
             }
         }
 
+        /// <summary>清空当前表数据，供重新加载前复用容器。</summary>
         public void Clear()
         {
             m_DataDict.Clear();
             m_DataList.Clear();
         }
 
+        /// <summary>从指定目录加载文本或二进制表文件。</summary>
+        /// <param name="_dir">表文件所在目录。</param>
+        /// <param name="_useBin">为 true 时读取二进制表，否则读取文本表。</param>
         public void Load(string _dir, bool _useBin = true)
         {
             Clear();
             if (_useBin)
             {
-                byte[] bytes = TableLoader.LoadBytes(System.IO.Path.Combine(_dir, "${FILE_NAME}.bin"));
-                var stbl = new StblReader(bytes);
+                string bytesPath = System.IO.Path.Combine(_dir, "${FILE_NAME}.bin");
+                byte[] bytes = TableLoader.LoadBytes(bytesPath);
+                StblReader stbl = new StblReader(bytes);
                 ParseFromBin(stbl.reader, stbl.rowCount);
             }
             else
             {
-                string content = TableLoader.LoadText(System.IO.Path.Combine(_dir, "${FILE_NAME}.txt"));
+                string textPath = System.IO.Path.Combine(_dir, "${FILE_NAME}.txt");
+                string content = TableLoader.LoadText(textPath);
                 ParseFromTxt(content);
             }
         }

@@ -193,6 +193,7 @@ return data
 - 私有字段：`m_` 前缀（如 `m_Id`、`m_Name`）
 - 公开属性：camelCase（如 `public int id => m_Id;`）
 - 所有生成的类使用 `partial class`
+- 字段与公开成员输出职责注释，文件使用 UTF-8 BOM；文本布尔值通过 `bool.Parse` 读取，避免创建临时字符串
 
 #### C# 运行时库
 

@@ -78,6 +78,12 @@
 - `Assets/UI/Atlas` 的 PNG、`.tpsheet`、Unity `.meta` 及目录 `.meta` 是需要版本管理的图集产物；重新生成图集后必须与源文件同步提交。
 - Prefab 在编辑状态继续引用散图源文件；仅在 Unity UI Bundle 构建阶段临时重绑到同名 Atlas Sprite，构建结束后还原 Prefab。背包道具图标继续按 `Assets/UI/Texture/icon/item` 独立打包。
 
+## 登录区服配表规则
+
+- 登录区服源表固定为 `design/table/login_server.xlsx`，字段为 `Id`、`Name`、`Ip`、`Port`、`LoadState`、`IsNew`；配置任务生成 `BuildRes/config/login_server.txt` 与 `.bytes`，C# 模式生成 `TD_LoginServer` 和 `TD_LoginServerTable`。
+- `login_server` 通过 `TableModule` 在启动阶段加载并随资源热更重载，不得再放入 `Assets/UI` 或打成 `ui/internal/login/login_servers` UI Bundle。
+- C# 配表生成模板必须保留字段和公开成员注释，使用显式类型和块状条件语句；布尔文本字段通过 `bool.Parse` 读取，不得在文本解析中使用 `ToLower()` 产生临时字符串。
+
 ## 客户端兼容约束
 
 必须保持兼容：

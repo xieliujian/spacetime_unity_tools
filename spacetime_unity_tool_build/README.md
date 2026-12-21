@@ -46,6 +46,8 @@ Jenkins 直接调用：
 
     python client/spacetime_unity_tools/spacetime_unity_tool_build/package_config.py --input design/table --output client/project/BuildRes/config
 
+登录区服列表由 `design/table/login_server.xlsx` 维护，生成 `config/login_server.txt` 与 `.bytes`。该表在启动阶段通过 `TableModule` 加载，并随资源热更重载；不再作为 `Assets/UI` 下的 JSON 或 UI Bundle 资源维护。
+
 ## UI 图集打包
 
 `package_ui.py` 在调用 Unity 前由 TexturePacker 扫描 `Assets/UI/<面板名>/Atlas`，把每个面板的控件图打包到 `Assets/UI/Atlas/<面板名>.png` 和同名 `.tpsheet`。`LoginFormalPanel` 的控件图源目录为 `Assets/UI/LoginFormalPanel/Atlas`；`Assets/UI/LoginFormalPanel/Background` 中的全屏背景与底部渐隐继续走内部背景 Bundle。
