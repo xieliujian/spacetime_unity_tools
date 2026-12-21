@@ -48,7 +48,7 @@ Jenkins 直接调用：
 
 ## UI 图集打包
 
-`package_ui.py` 在调用 Unity 前由 TexturePacker 扫描 `Assets/UI/<面板名>/Atlas`，把每个面板的控件图打包到 `Assets/UI/Atlas/<面板名>.png` 和同名 `.tpsheet`。`LoginFormalPanel` 的控件图源目录为 `Assets/UI/LoginFormalPanel/Atlas`；`Assets/UI/Internal/Login` 中的全屏背景与底部渐隐继续走内部背景 Bundle。
+`package_ui.py` 在调用 Unity 前由 TexturePacker 扫描 `Assets/UI/<面板名>/Atlas`，把每个面板的控件图打包到 `Assets/UI/Atlas/<面板名>.png` 和同名 `.tpsheet`。`LoginFormalPanel` 的控件图源目录为 `Assets/UI/LoginFormalPanel/Atlas`；`Assets/UI/LoginFormalPanel/Background` 中的全屏背景与底部渐隐继续走内部背景 Bundle。
 
 `Assets/UI/Atlas` 下的 PNG、`.tpsheet`、Unity `.meta` 和目录 `.meta` 需要纳入 Git，更新面板控件图后必须重新生成并一起提交。Prefab 保持散图引用，Unity UI Bundle 构建阶段由 `UIBuilder` 临时重绑到同名 Atlas Sprite，完成后还原 Prefab。
 

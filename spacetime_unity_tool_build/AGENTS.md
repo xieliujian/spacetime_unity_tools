@@ -74,7 +74,7 @@
 ## UI 图集构建规则
 
 - UI 面板控件图的图集源目录固定为 `Assets/UI/<面板名>/Atlas`，`package_ui.py` 会把其中的 PNG 交给 TexturePacker，并输出到 `Assets/UI/Atlas/<面板名>.png` 与同名 `.tpsheet`。
-- `LoginFormalPanel` 使用 `Assets/UI/LoginFormalPanel/Atlas`。全屏登录背景和底部渐隐属于内部背景 Bundle，保留在 `Assets/UI/Internal/Login`，不得因为目录中有图片就整目录送入 TexturePacker。
+- `LoginFormalPanel` 使用 `Assets/UI/LoginFormalPanel/Atlas`。全屏登录背景和底部渐隐属于内部背景 Bundle，存放在 `Assets/UI/LoginFormalPanel/Background`，不得送入 TexturePacker。
 - `Assets/UI/Atlas` 的 PNG、`.tpsheet`、Unity `.meta` 及目录 `.meta` 是需要版本管理的图集产物；重新生成图集后必须与源文件同步提交。
 - Prefab 在编辑状态继续引用散图源文件；仅在 Unity UI Bundle 构建阶段临时重绑到同名 Atlas Sprite，构建结束后还原 Prefab。背包道具图标继续按 `Assets/UI/Texture/icon/item` 独立打包。
 
