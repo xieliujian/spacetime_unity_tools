@@ -74,6 +74,7 @@
 ## UI 图集构建规则
 
 - UI 面板控件图的图集源目录固定为 `Assets/UI/AtlasResources/<图集名>`，`package_ui.py` 会把其中的 PNG 交给 TexturePacker，并输出到 `Assets/UI/Atlas/<图集名>.png` 与同名 `.tpsheet`。
+- 每个图集源目录维护 `<图集名>SpritesData.asset`。UIBuilder 每次打包都会按源 PNG 自动刷新源清单，再按打包图集生成运行时清单、Atlas Prefab 并归入 `ui/atlas/<图集名>` Bundle；`package_ui.py` 在构建后恢复源清单与 `.meta`，构建期新增的临时清单会被删除。
 - `LoginFormalPanel` 使用 `Assets/UI/AtlasResources/LoginPanel`。全屏登录背景属于动态纹理 Bundle，存放在 `Assets/UI/Texture/bg/login`，不得送入 TexturePacker。
 - `Assets/UI/Atlas` 的 PNG、`.tpsheet` 和 Unity `.meta` 是打包前本地生成产物，不提交 Git；只保留 `Atlas.meta` 与 `.gitkeep` 维持 Unity 目录。干净工作区必须先执行 `package_ui.py` 的图集生成阶段再打包 UI Bundle。
 - 面板预制体放在 `Assets/UI/PanelUI/<模块>`，UI 扩展材质放在 `Assets/UI/Extend/Material`，共享字体放在 `Assets/UI/Font`，全屏背景放在 `Assets/UI/Texture/bg/<模块>`；`UIBuilder` 按预制体文件名映射 `ui/prefab/<小写文件名>`，扫描 `Extend` 将其中资源统一打入 `ui/extend` Bundle，按纹理目录映射 `ui/texture/<相对目录>`，字体继续使用显式 `ui/font/<字体名>` Bundle。

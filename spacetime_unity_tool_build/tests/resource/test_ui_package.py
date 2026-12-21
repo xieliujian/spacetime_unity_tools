@@ -11,6 +11,8 @@ from resource.ui_package import (
     pack_atlases,
     patch_tpsheet,
     resolve_texture_packer,
+    restore_atlas_source_data,
+    snapshot_atlas_source_data,
 )
 
 
@@ -178,3 +180,41 @@ def test_patch_tpsheet_is_idempotent(tmp_path: Path) -> None:
     assert first_text.count(":pivotpoints=enabled") == 1
     assert first_text.count(":borders=enabled") == 1
     assert "bg2x2;1;17;16;16;0.5;0.5;0;0;0;0" in first_text
+
+
+def test_restore_atlas_source_data_recovers_existing_files_and_removes_new_files(
+    tmp_path: Path,
+) -> None:
+    """验证构建后能够还原源清单，并清理构建期间新增的清单与 meta。"""
+    project = tmp_path / "art_ui"
+    source_dir = project / "Assets" / "UI" / "AtlasResources" / "BagPanel"
+    source_dir.mkdir(parents=True)
+    asset = source_dir / "BagPanelSpritesData.asset"
+    asset_meta = source_dir / "BagPanelSpritesData.asset.meta"
+    asset.write_text("source-data", encoding="utf-8")
+    asset_meta.write_text("source-meta", encoding="utf-8")
+
+    snapshot = snapshot_atlas_source_data(project)
+
+    asset.write_text("atlas-data", encoding="utf-8")
+    asset_meta.unlink()
+    generated_dir = project / "Assets" / "UI" / "AtlasResources" / "NewPanel"
+    generated_dir.mkdir()
+    generated_asset = generated_dir / "NewPanelSpritesData.asset"
+    generated_meta = generated_dir / "NewPanelSpritesData.asset.meta"
+    generated_asset.write_text("generated-data", encoding="utf-8")
+    generated_meta.write_text("generated-meta", encoding="utf-8")
+
+    restore_atlas_source_data(project, snapshot)
+
+    assert asset.read_text(encoding="utf-8") == "source-data"
+    assert asset_meta.read_text(encoding="utf-8") == "source-meta"
+    assert not generated_asset.exists()
+    assert not generated_meta.exists()
+
+
+def test_snapshot_atlas_source_data_returns_empty_when_root_is_missing(
+    tmp_path: Path,
+) -> None:
+    """验证缺少 AtlasResources 目录时快照返回空映射。"""
+    assert snapshot_atlas_source_data(tmp_path) == {}

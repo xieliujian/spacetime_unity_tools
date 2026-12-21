@@ -33,6 +33,7 @@ TEXTURE_PACKER_RELATIVE = "tools/texturepacker/win/TexturePacker.exe"
 TEXTURE_PACKER_ROOT_RELATIVE = "tools/texturepacker"
 ATLAS_OUTPUT_DIR = "Assets/UI/Atlas"
 ATLAS_SOURCE_GLOB = "Assets/UI/AtlasResources/*"
+ATLAS_SOURCE_DATA_ROOT = "Assets/UI/AtlasResources"
 PREFAB_ROOT_DIR = "Assets/UI/PanelUI"
 MAX_ATLAS_SIZE = 1024
 UI_COMMIT_PATHS = ("ui", "assetbundledb_ui.txt")
@@ -290,6 +291,71 @@ def restore_prefabs(project_dir: Path, paths: list[str]) -> None:
     print(f"[package_ui] 已还原 prefab {len(paths)} 个")
 
 
+def list_atlas_source_data_paths(project_dir: Path) -> list[Path]:
+    """列出 AtlasResources 下由构建过程维护的源 SpritesData 与 meta 相对路径。"""
+    source_root = project_dir / ATLAS_SOURCE_DATA_ROOT
+    if not source_root.is_dir():
+        return []
+
+    paths: list[Path] = []
+    for path in source_root.rglob("*SpritesData.asset*"):
+        if not path.is_file():
+            continue
+        is_managed_name = (
+            path.name.endswith("SpritesData.asset")
+            or path.name.endswith("SpritesData.asset.meta")
+        )
+        if is_managed_name:
+            paths.append(path.relative_to(project_dir))
+    paths.sort()
+    return paths
+
+
+def snapshot_atlas_source_data(project_dir: Path) -> dict[Path, bytes]:
+    """记录构建前源 SpritesData 与 meta 的字节内容，供打包后恢复工作区。
+
+    参数:
+        project_dir: Unity UI 工程根目录。
+
+    返回:
+        相对工程根路径到原始字节内容的映射。
+    """
+    snapshot: dict[Path, bytes] = {}
+    for relative_path in list_atlas_source_data_paths(project_dir):
+        snapshot[relative_path] = (project_dir / relative_path).read_bytes()
+    return snapshot
+
+
+def restore_atlas_source_data(project_dir: Path, snapshot: dict[Path, bytes]) -> None:
+    """恢复构建前的源 SpritesData，并删除构建期间新增的清单文件。
+
+    参数:
+        project_dir: Unity UI 工程根目录。
+        snapshot: 构建前由 ``snapshot_atlas_source_data`` 生成的字节快照。
+    """
+    current_paths = list_atlas_source_data_paths(project_dir)
+    for relative_path in current_paths:
+        if relative_path not in snapshot:
+            (project_dir / relative_path).unlink()
+
+    restored_count = 0
+    for relative_path, expected_content in snapshot.items():
+        target_path = project_dir / relative_path
+        has_same_content = (
+            target_path.is_file()
+            and target_path.read_bytes() == expected_content
+        )
+        if has_same_content:
+            continue
+
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        target_path.write_bytes(expected_content)
+        restored_count += 1
+
+    if current_paths or restored_count:
+        print(f"[package_ui] 已还原源 SpritesData {restored_count} 个文件")
+
+
 def restore_build_artifacts(repo_dir: Path) -> None:
     """还原 UI 任务不提交的构建产物，避免覆盖 Shader 任务或其他资源库。"""
     completed = subprocess.run(
@@ -372,6 +438,7 @@ def package_ui(
     target_output.mkdir(parents=True, exist_ok=True)
     clean_prefabs = list_clean_prefabs(project_root)
     pack_atlases(project_root, resolve_texture_packer())
+    atlas_source_data_snapshot = snapshot_atlas_source_data(project_root)
 
     command = build_unity_command(active_unity, project_root, target_output, platform, log_file)
     print("[package_ui] " + " ".join(command))
@@ -383,6 +450,7 @@ def package_ui(
         raise RuntimeError("Unity UI 打包超时") from error
     finally:
         restore_prefabs(project_root, clean_prefabs)
+        restore_atlas_source_data(project_root, atlas_source_data_snapshot)
 
     if completed.returncode != 0:
         print_log_tail(log_file)
