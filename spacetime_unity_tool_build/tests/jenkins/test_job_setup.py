@@ -122,7 +122,10 @@ def test_posix_command_exports_platform_and_runs_ios_entry() -> None:
 
     assert "chcp" not in command.lower()
     assert "export RES_PLATFORM=ios" in command
-    assert shlex.quote(python_path) + " " + JOB_SETUP.IOS_ENTRY_SCRIPT in command
+    assert (
+        shlex.quote(python_path) + " " + JOB_SETUP.MOBILE_RELEASE_ENTRY_SCRIPT
+        in command
+    )
     assert JOB_SETUP.POSIX_SUBMODULE_COMMAND in command
     assert "url.git@github.com:.insteadOf=https://github.com/" in command
     assert ".insteadOf=git@github.com:" not in command
@@ -137,7 +140,7 @@ def test_windows_command_keeps_batch_syntax() -> None:
     assert command.startswith("chcp 65001 >nul\r\n")
     assert 'set "PYTHON_EXE=C:/Python310/python.exe"' in command
     assert 'set "RES_PLATFORM=android"' in command
-    assert '"%PYTHON_EXE%" ' + JOB_SETUP.ANDROID_ENTRY_SCRIPT in command
+    assert '"%PYTHON_EXE%" ' + JOB_SETUP.MOBILE_RELEASE_ENTRY_SCRIPT in command
     assert "export " not in command
 
 
@@ -154,24 +157,21 @@ def test_ios_package_job_uses_shell_macos_node_and_debug_parameters() -> None:
     assert "<name>BUILD_IOS</name>" in xml
     assert "<name>BUILD_DEBUG</name>" in xml
     assert "export RES_PLATFORM=ios" in xml
-    assert JOB_SETUP.IOS_ENTRY_SCRIPT in xml
+    assert JOB_SETUP.MOBILE_RELEASE_ENTRY_SCRIPT in xml
     assert "<artifacts>jenkins_artifacts/ios/**, log/**</artifacts>" in xml
     assert "out/ios/**/*.ipa" not in xml
 
 
-def test_ios_package_job_binds_resource_inputs_and_empty_baseline_default_off() -> None:
-    """iOS 打包必须显式绑定资源身份，空逻辑基线测试默认关闭。"""
+def test_ios_package_job_hides_resource_inputs_and_empty_baseline_default_off() -> None:
+    """iOS 打包页面不要求手填资源身份，空逻辑基线测试默认关闭。"""
     xml = JOB_SETUP.build_job_xml(
         JOB_SETUP.PRESETS["ios_pkg"], "/Users/example/python3", "auto", "macos"
     )
 
-    for parameter_name in (
-        "RESOURCE_COMMIT",
-        "RESOURCE_VERSION",
-        "HOTUPDATE_ENTRY_URL",
-        "HOTUPDATE_TEST_EMPTY_BASELINE",
-    ):
-        assert f"<name>{parameter_name}</name>" in xml
+    assert "<name>HOTUPDATE_TEST_EMPTY_BASELINE</name>" in xml
+    for parameter_name in ("RESOURCE_COMMIT", "RESOURCE_VERSION", "HOTUPDATE_ENTRY_URL"):
+        assert f"<name>{parameter_name}</name>" not in xml
+    assert "<hudson.model.StringParameterDefinition>" not in xml
     empty_baseline_start = xml.index("<name>HOTUPDATE_TEST_EMPTY_BASELINE</name>")
     empty_baseline_end = xml.index("</hudson.model.BooleanParameterDefinition>", empty_baseline_start)
     assert "<defaultValue>false</defaultValue>" in xml[empty_baseline_start:empty_baseline_end]
@@ -214,20 +214,20 @@ def test_android_package_job_uses_posix_shell_without_macos_node_restriction() -
     assert "<canRoam>true</canRoam>" in xml
     assert "<hudson.tasks.Shell>" in xml
     assert "export RES_PLATFORM=android" in xml
-    assert JOB_SETUP.ANDROID_ENTRY_SCRIPT in xml
+    assert JOB_SETUP.MOBILE_RELEASE_ENTRY_SCRIPT in xml
 
 
-def test_android_package_job_binds_resource_inputs() -> None:
-    """Android 打包任务必须显式传入资源提交、版本和内网入口地址。"""
+def test_android_package_job_hides_resource_inputs() -> None:
+    """Android 打包页面不要求手填资源提交、版本和内网入口地址。"""
     xml = JOB_SETUP.build_job_xml(
         JOB_SETUP.PRESETS["android_pkg"], "C:/Python310/python.exe", "windows", "macos"
     )
 
     for parameter_name in ("RESOURCE_COMMIT", "RESOURCE_VERSION", "HOTUPDATE_ENTRY_URL"):
-        assert f"<name>{parameter_name}</name>" in xml
+        assert f"<name>{parameter_name}</name>" not in xml
     assert "<name>BUILD_ANDROID</name>" in xml
     assert "<name>BUILD_DEBUG</name>" in xml
-    assert "<hudson.model.StringParameterDefinition>" in xml
+    assert "<hudson.model.StringParameterDefinition>" not in xml
 
 
 def test_runner_selection_respects_fixed_platforms() -> None:
@@ -271,6 +271,9 @@ def test_platform_toml_contains_mobile_hotupdate_repository_settings() -> None:
         assert settings["hotupdate_branch"] == "main"
         assert settings["upload_job"].endswith("_Res_Upload")
         assert settings["upload_job"] == JOB_SETUP.PRESETS[f"{platform}_upload"]["job"]
+        assert settings["hotupdate_entry_url"] == (
+            f"http://192.168.199.244:8090/hotupdate/{platform}/entry.json"
+        )
     assert "upload_job" not in platforms["windows"]
 
 

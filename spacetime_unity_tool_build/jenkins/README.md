@@ -40,6 +40,7 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 | run_package_win.py | 构建 Windows 玩家包并提交发布仓库 |
 | run_package_android.py | 导出 Android Gradle 工程，用 gradle assembleRelease 出 APK 并发布下载站 |
 | run_package_ios.py | 在 macOS 导出 Unity Xcode 工程，用 xcodebuild 生成 IPA 并发布下载站 |
+| package_release.py | 移动端 Jenkins 打包入口：从当前已发布 CDN 快照解析固定资源输入，再调用原 Android/iOS 打包脚本 |
 | job_setup.py | 写入任务的源码管理、参数、构建命令、归档路径和构建描述规则 |
 | setup_jenkins.bat | 双击入口，调用 job_setup.py --preset all |
 | setup_jenkins_macos.sh | macOS 部署入口，可指定 PYTHON_EXE 并部署 Android/iOS 任务 |
@@ -98,13 +99,15 @@ Upload 任务从 `platforms.toml` 读取 BuildRes、CDN、发布状态仓库及�
 
 Android 打包的 gradle 按顺序解析：导出工程里的 `gradlew`/`gradlew.bat`、环境变量 `GRADLE_EXE`、Windows 默认路径、PATH 上的 `gradle`。
 
-Android、iOS 打包任务额外接收以下文本参数：
+Android、iOS 的 Jenkins 打包页面只保留打包开关、Debug 和空基线测试开关，不再要求填写资源身份。Jenkins 命令先执行 `package_release.py`，它从 `platforms.toml` 读取 `cdn_repo`、`hotupdate_branch` 和客户端可达的 `hotupdate_entry_url`，在临时浅克隆中固定 CDN 分支的当前提交，再读取同一提交里的 `versions/<platform>/entry.json` 与入口所指向的 `{platform}/version_N/release.json`。平台、版本号、版本目录和完整 BuildRes 提交必须完全一致，否则在修改资源目录前失败。CDN 还没有任何成功发布版本时，任务明确提示先上传资源，不会自行创建版本或读取 BuildRes 最新提交。控制台会记录 CDN 提交、资源提交、资源版本和入口，便于审计本次 IPA/APK 实际使用的快照。
+
+`package_release.py` 随后把解析结果显式传给原打包入口，底层脚本仍严格接收以下固定输入：
 
 - `RESOURCE_COMMIT`：入包 Android BuildRes 仓库的完整 40 位 Git 提交 SHA。
 - `RESOURCE_VERSION`：入包资源对应的正 `FileListNo`，写入 `hotupdate.json`。
 - `HOTUPDATE_ENTRY_URL`：客户端可达的 `entry.json` 完整地址，例如内网 localpatchserver 地址。
 
-脚本按固定提交通过 `git archive` 导出到隔离目录，拒绝符号链接；导出成功后清空旧 `StreamingAssets` 再复制，因此工作副本的未跟踪或忽略文件不会进入安装包。随后从最终包内文件生成 `internal_file_list.txt` 和 `hotupdate.json`。`HOTUPDATE_ENTRY_URL` 不允许凭据、查询或片段，`BUILD_DEBUG=false` 的 Release 包只允许 HTTPS。三个参数缺失或非法时打包会在修改资源目录前直接失败，不会静默改用最新资源。
+原打包脚本按这个固定提交通过 `git archive` 导出到隔离目录，拒绝符号链接；导出成功后清空旧 `StreamingAssets` 再复制，因此工作副本的未跟踪或忽略文件不会进入安装包。随后从最终包内文件生成 `internal_file_list.txt` 和 `hotupdate.json`。`HOTUPDATE_ENTRY_URL` 不允许凭据、查询或片段，`BUILD_DEBUG=false` 的 Release 包只允许 HTTPS。直接调用原脚本而缺少三个固定输入时仍会失败；Jenkins 自动解析不读取 BuildRes 最新 `main`，也不查询“最后一次成功上传”，入口和来源记录始终来自同一个 CDN 提交。
 
 iOS 打包任务另有默认关闭的布尔参数 `HOTUPDATE_TEST_EMPTY_BASELINE`。仅在 `BUILD_DEBUG=true` 时可勾选：打包仍保留完整物理资源用于启动兜底，但写出 `packageVersion=0`、零字节 `internal_file_list.txt` 和 `allowEmptyBaselineForDebug=true`，使客户端把 CDN 当前完整清单全部判定为需要下载。Release 勾选该参数会直接失败；未勾选时按正常包内基线生成清单。
 
@@ -113,7 +116,7 @@ iOS 打包任务另有默认关闭的布尔参数 `HOTUPDATE_TEST_EMPTY_BASELINE
 ## 任务内容
 
 - 源码管理：模板仓库 main，检出到 src，检出阶段不递归子模块
-- 参数：资源与平台打包任务提供各自主开关；Windows、Android、iOS 包额外提供默认勾选的 BUILD_DEBUG；Android、iOS 包提供 `RESOURCE_COMMIT`、`RESOURCE_VERSION`、`HOTUPDATE_ENTRY_URL`；iOS 包提供默认关闭的 `HOTUPDATE_TEST_EMPTY_BASELINE`；Upload 任务提供 `PLATFORM`、`RESOURCE_COMMIT`、`SOURCE_JOB`、`SOURCE_BUILD_NO` 四个文本参数
+- 参数：资源与平台打包任务提供各自主开关；Windows、Android、iOS 包额外提供默认勾选的 BUILD_DEBUG；iOS 包提供默认关闭的 `HOTUPDATE_TEST_EMPTY_BASELINE`；Android、iOS 包不提供资源身份文本参数，由 `package_release.py` 从已发布 CDN 快照解析；Upload 任务提供 `PLATFORM`、`RESOURCE_COMMIT`、`SOURCE_JOB`、`SOURCE_BUILD_NO` 四个文本参数
 - 编译宏：Windows 和 Android 包在 Unity 启动前临时写入 `Assets/csc.rsp`，Debug 包附加 `-define:DEBUG_MODE`，构建后恢复原文件
 - 构建命令：chcp 65001、设置 PYTHON_EXE、更新两个子模块、执行本目录的 run_res.py
 - 归档：Config 为 BuildRes/config/**，Shader 为 BuildRes/depend/**、BuildRes/*.txt 与 log/**

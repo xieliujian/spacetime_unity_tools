@@ -33,6 +33,7 @@ ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenk
 WINDOWS_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_package_win.py"
 ANDROID_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_package_android.py"
 IOS_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_package_ios.py"
+MOBILE_RELEASE_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/package_release.py"
 AUDIO_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_audio.py"
 UPLOAD_ENTRY_SCRIPT = "src/client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_upload_res.py"
 
@@ -117,11 +118,6 @@ PRESETS: dict[str, dict[str, object]] = {
         "description": "Android 包：构建 APK 到工作区 out/android，只在 Jenkins 归档。",
         "parameter": ("BUILD_ANDROID", "打 Android 包"),
         "has_debug_parameter": True,
-        "string_parameters": (
-            ("RESOURCE_COMMIT", "本次入包的完整 BuildRes Git 提交 SHA", ""),
-            ("RESOURCE_VERSION", "本次入包对应的正 FileListNo", ""),
-            ("HOTUPDATE_ENTRY_URL", "客户端可达的 localpatchserver entry.json 地址", ""),
-        ),
         "artifacts": "out/android/*.apk, log/**",
         "kind": "android",
         "platform": "android",
@@ -179,11 +175,6 @@ PRESETS: dict[str, dict[str, object]] = {
                 "空逻辑基线（仅 Debug，测试完整下载）",
                 False,
             ),
-        ),
-        "string_parameters": (
-            ("RESOURCE_COMMIT", "本次入包的完整 BuildRes Git 提交 SHA", ""),
-            ("RESOURCE_VERSION", "本次入包对应的正 FileListNo", ""),
-            ("HOTUPDATE_ENTRY_URL", "客户端可达的 localpatchserver entry.json 地址", ""),
         ),
         "artifacts": "jenkins_artifacts/ios/**, log/**",
         "kind": "ios",
@@ -287,8 +278,8 @@ ENTRY_SCRIPTS = {
     "resource": ENTRY_SCRIPT,
     "audio": AUDIO_ENTRY_SCRIPT,
     "windows": WINDOWS_ENTRY_SCRIPT,
-    "android": ANDROID_ENTRY_SCRIPT,
-    "ios": IOS_ENTRY_SCRIPT,
+    "android": MOBILE_RELEASE_ENTRY_SCRIPT,
+    "ios": MOBILE_RELEASE_ENTRY_SCRIPT,
     "upload": UPLOAD_ENTRY_SCRIPT,
 }
 

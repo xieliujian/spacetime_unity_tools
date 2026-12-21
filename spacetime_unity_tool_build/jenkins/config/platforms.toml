@@ -25,6 +25,8 @@ cdn_repo = "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
 publish_state_repo = "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
 # 热更发布仓库分支
 hotupdate_branch = "main"
+# 客户端可达的 localpatchserver 当前入口，供移动端打包自动解析已发布版本
+hotupdate_entry_url = "http://192.168.199.244:8090/hotupdate/android/entry.json"
 # Jenkins Upload 任务名，供资源打包完成后自动触发
 upload_job = "spacetime_template_Android_Res_Upload"
 # 工作区里克隆资源仓库的目录名，与 Windows 分开避免互相覆盖
@@ -45,6 +47,8 @@ cdn_repo = "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
 publish_state_repo = "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
 # 热更发布仓库分支
 hotupdate_branch = "main"
+# 客户端可达的 localpatchserver 当前入口，供移动端打包自动解析已发布版本
+hotupdate_entry_url = "http://192.168.199.244:8090/hotupdate/ios/entry.json"
 # Jenkins Upload 任务名，供资源打包完成后自动触发
 upload_job = "spacetime_template_iOS_Res_Upload"
 # 工作区里克隆资源仓库的目录名，与 Windows、Android 分开避免互相覆盖
