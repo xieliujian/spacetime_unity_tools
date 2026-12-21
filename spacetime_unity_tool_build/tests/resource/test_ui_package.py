@@ -94,9 +94,9 @@ def test_pack_atlases_discovers_login_panel_and_skips_internal_backgrounds(
         project
         / "Assets"
         / "UI"
-        / "PanelUI"
-        / "LoginPanel"
-        / "Background"
+        / "Texture"
+        / "bg"
+        / "login"
         / "LoginBackground.jpg": "background",
     }
     for path in sources:
@@ -120,7 +120,7 @@ def test_pack_atlases_discovers_login_panel_and_skips_internal_backgrounds(
         Path(command[command.index("--sheet") + 1]).name for command in commands
     }
     assert sheets == {"BagPanel.png", "LoginPanel.png"}
-    assert all("PanelUI/LoginPanel/Background" not in str(command) for command in commands)
+    assert all("Texture/bg/login" not in str(command) for command in commands)
 
 
 def test_patch_tpsheet_writes_pivot_and_border(tmp_path: Path) -> None:
