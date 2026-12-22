@@ -19,10 +19,10 @@ build_target = "StandaloneWindows64"
 label = "Android"
 # 该平台的资源仓库地址，资源任务提交到这里
 resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_android.git"
-# 本机 Git CDN 仓库，仅 Upload 任务写入，由 localpatchserver 通过 file:// 同步
-cdn_repo = "file:///Users/xieliujian/spacetime_unity/local_hotupdate/spacetime_game_template_res_cdn.git"
+# 私有 GitHub CDN 仓库，仅 Upload 任务写入，由 localpatchserver 同步
+cdn_repo = "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
 # 派生比较状态仓库，只供 Upload 任务维护，不提供给客户端
-publish_state_repo = "file:///Users/xieliujian/spacetime_unity/local_hotupdate/spacetime_game_template_res_publish_state.git"
+publish_state_repo = "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
 # 热更发布仓库分支
 hotupdate_branch = "main"
 # 默认本地入口；客户端运行时先请求下面的本地候选，最后才回退 COS
@@ -47,10 +47,10 @@ build_target = "Android"
 label = "iOS"
 # 该平台的资源仓库地址，资源任务提交到这里
 resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_ios.git"
-# 本机 Git CDN 仓库，仅 Upload 任务写入，由 localpatchserver 通过 file:// 同步
-cdn_repo = "file:///Users/xieliujian/spacetime_unity/local_hotupdate/spacetime_game_template_res_cdn.git"
+# 私有 GitHub CDN 仓库，仅 Upload 任务写入，由 localpatchserver 同步
+cdn_repo = "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
 # 派生比较状态仓库，只供 Upload 任务维护，不提供给客户端
-publish_state_repo = "file:///Users/xieliujian/spacetime_unity/local_hotupdate/spacetime_game_template_res_publish_state.git"
+publish_state_repo = "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
 # 热更发布仓库分支
 hotupdate_branch = "main"
 # 默认本地入口；客户端运行时先请求下面的本地候选，最后才回退 COS

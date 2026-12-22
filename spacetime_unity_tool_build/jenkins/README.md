@@ -102,7 +102,7 @@ Upload 任务从 `platforms.toml` 读取 BuildRes、CDN、发布状态仓库及�
 
 Android 打包的 gradle 按顺序解析：导出工程里的 `gradlew`/`gradlew.bat`、环境变量 `GRADLE_EXE`、Windows 默认路径、PATH 上的 `gradle`。
 
-Android、iOS 的 Jenkins 打包页面只保留打包开关、Debug 和空基线测试开关，不再要求填写资源身份。Jenkins 命令先执行 `package_release.py`，它从本机 `cdn_repo` 的 `hotupdate_branch` 固定已发布提交并读取 `versions/<platform>/entry.json` 和对应 `release.json`，再核对 COS 入口与私有来源记录属于同一版本和同一 BuildRes 提交。生成的 `hotupdate.json.entryUrls` 依次保存本地候选与 COS，Debug 保留 HTTP 本地入口，Release 只保留 HTTPS。控制台会记录本地 CDN 提交、资源提交、资源版本和入口候选，便于审计本次 IPA/APK 实际使用的快照。
+Android、iOS 的 Jenkins 打包页面只保留打包开关、Debug 和空基线测试开关，不再要求填写资源身份。Jenkins 命令先执行 `package_release.py`，它从私有 `cdn_repo` 的 `hotupdate_branch` 固定已发布提交并读取 `versions/<platform>/entry.json` 和对应 `release.json`，再核对 COS 同路径入口与来源记录属于同一版本和同一 BuildRes 提交。生成的 `hotupdate.json.entryUrls` 依次保存本地候选与 COS，Debug 保留 HTTP 本地入口，Release 只保留 HTTPS。
 
 `package_release.py` 随后把解析结果显式传给原打包入口，底层脚本仍严格接收以下固定输入：
 

@@ -140,8 +140,8 @@ def _entry_url(platform: BuildPlatform, base_url: str) -> str:
 
 
 def _metadata_key(platform: BuildPlatform, version: int) -> str:
-    """返回私有来源记录键。"""
-    return f"internal/releases/{platform.value}/version_{version}/release.json"
+    """返回与 GitHub CDN 目录一致的来源记录键。"""
+    return f"{version_directory_path(platform, version)}/release.json"
 
 
 def _verify_head(gateway: CosObjectGateway, key: str, content: bytes) -> None:

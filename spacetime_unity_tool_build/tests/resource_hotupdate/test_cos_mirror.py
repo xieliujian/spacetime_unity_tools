@@ -141,8 +141,8 @@ def test_mirror_uploads_one_complete_version_and_rewrites_entry(tmp_path: Path) 
     assert result.file_list_no == 3
     assert "android/version_3/ui/login.assetbundle" in gateway.objects
     assert "android/version_3/file_list.txt.zip" in gateway.objects
-    assert "android/version_3/release.json" not in gateway.objects
-    assert "internal/releases/android/version_3/release.json" in gateway.objects
+    assert "android/version_3/release.json" in gateway.objects
+    assert not any(key.startswith("internal/") for key in gateway.objects)
     entry = json.loads(gateway.objects["versions/android/entry.json"][0])
     assert entry["file_list_no"] == 3
     assert entry["file_list_base_url"] == _BUCKET_BASE
@@ -173,7 +173,7 @@ def test_mirror_is_idempotent_for_same_version_and_content(tmp_path: Path) -> No
     assert set(second.reused_keys) == {
         "android/version_3/ui/login.assetbundle",
         "android/version_3/file_list.txt.zip",
-        "internal/releases/android/version_3/release.json",
+        "android/version_3/release.json",
     }
 
 
@@ -193,7 +193,8 @@ def test_import_existing_git_checkout_uploads_all_versions_once(tmp_path: Path) 
     assert [result.file_list_no for result in results] == [2]
     assert "android/version_1/ui/login.assetbundle" in gateway.objects
     assert "android/version_2/ui/login.assetbundle" in gateway.objects
-    assert "internal/releases/android/version_1/release.json" in gateway.objects
-    assert "internal/releases/android/version_2/release.json" in gateway.objects
+    assert "android/version_1/release.json" in gateway.objects
+    assert "android/version_2/release.json" in gateway.objects
+    assert not any(key.startswith("internal/") for key in gateway.objects)
     entry = json.loads(gateway.objects["versions/android/entry.json"][0])
     assert entry["file_list_base_url"] == _BUCKET_BASE

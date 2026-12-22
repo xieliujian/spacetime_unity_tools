@@ -92,8 +92,8 @@ def _platform_entry_candidates(platform_name: str, settings: Mapping[str, str]) 
 
 
 def _cos_metadata_key(platform_name: str, version: int) -> str:
-    """返回 COS 私有发布来源记录键。"""
-    return f"internal/releases/{platform_name}/version_{version}/release.json"
+    """返回与 GitHub CDN 一致的 COS 发布来源记录键。"""
+    return f"{platform_name}/version_{version}/release.json"
 
 
 def _verify_cos_matches_local(

@@ -11,13 +11,13 @@
 ## 资源热更新工具规则
 
 - 资源热更新设计以 `spacetime_unity_tool_build/readme/resource_hotupdate/` 为准。实现不得静默偏离文档中的仓库职责、目录布局、协议字段和发布顺序，变更方案时同步更新文档。
-- 当前测试环境使用 Android、iOS `BuildRes` 仓库，以及本机 Git 目录中的 CDN 与发布状态仓库；GitHub 上的旧资源 CDN 仓库只用于一次性迁移导入，不再接收上传。
-- `res_android`、`res_ios` 的 `main` 保存当前平台 `BuildRes`。发布状态仓库保存 `android/`、`ios/` 比较基线、依赖映射和构建增量数据，只供上传器使用。本机 CDN Git 仓库保存各 `{platform}/version_N` 增量对象目录、完整清单和 `versions/{platform}/entry.json`，供 `localpatchserver` 通过 `file://` 同步。每次 Upload 成功后把同一版本镜像到腾讯云 COS；公开对象沿用相同路径，入口改写为绝对平台地址，来源记录放在 `internal/releases/` 私有前缀。
+- 当前测试环境使用 Android、iOS `BuildRes` 仓库，以及私有的 GitHub CDN、发布状态仓库；`localpatchserver` 同步私有 GitHub CDN，COS 是同一发布版本的第二个客户端来源。
+- `res_android`、`res_ios` 的 `main` 保存当前平台 `BuildRes`。发布状态仓库保存 `android/`、`ios/` 比较基线、依赖映射和构建增量数据，只供上传器使用。私有 `res_cdn` 保存各 `{platform}/version_N` 增量对象目录、完整清单、`release.json` 和 `versions/{platform}/entry.json`。每次 Upload 成功后把同一版本按相同目录镜像到腾讯云 COS；只有 COS 入口里的 `file_list_base_url` 改写为绝对平台地址，不创建额外的 `internal/` 目录。
 - `file_list.txt.zip` 每版都生成并上传到 CDN，供客户端和 `localpatchserver` 获取完整资源集合；它不参与资源新增、变化、未变化或删除统计。比较以清单内普通资源行的 `FileName` 和原始 `FileMD5` 为准。
 - 每次发布生成完整清单，但 `version_N` 目录只写本次新增或变化对象。未变化行保留最后一次变化时的 `FileVersion` 和 `FileUrl`，继续引用历史版本目录。只要活动清单仍引用历史目录，就不得删除该目录。
 - Jenkins Upload 自动任务必须绑定 `RESOURCE_COMMIT`、`SOURCE_JOB`、`SOURCE_BUILD_NO`，并在拿到平台锁后检出指定提交。`BUILD_DEC` 只用于人类可读描述，不能作为快照身份。
 - Android、iOS Jenkins 打包任务不要求人工填写资源提交、版本号或入口。`package_release.py` 从同一个已发布 CDN 提交读取当前入口和对应 `release.json`，校验后把固定输入显式交给原打包脚本；不得改用 BuildRes 最新 `main` 或 Jenkins 最后一次成功构建来拼接包内资源。
-- 同一平台发布必须串行化。本机 CDN Git 仓库负责版本分配与完整校验，发布状态仓库是派生比较缓存；COS 必须在入口切换前回读校验同一版本对象，并且不得回退已有更高版本。
+- 同一平台发布必须串行化。私有 GitHub CDN 负责版本分配与完整校验，发布状态仓库是派生比较缓存；COS 必须在入口切换前回读校验同一版本对象，并且不得回退已有更高版本。
 - 上传任务必须写入 `release.json`，并在 Jenkins 描述、控制台摘要和 Git 提交正文记录平台、`FileListNo`、BuildRes SHA、来源任务、来源构建号、Upload 任务和 Upload 构建号。
 - 当前移动端只做 Android、iOS 的 CDN 资源热更包。不得实现完整离线包、`OFFLINE_FULL_RESOURCES`、子包、静默下载、低清、提审、新手、智能体积裁剪或 `BUILD_SAMPLE_PACKAGE`。
 - 当前只热更资源。不得实现 Lua、XLua、Struct、Android Bin 或 Windows Bin 等代码和原生补丁链路。Windows 只生成或拉取本地 `BuildRes`。

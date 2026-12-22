@@ -180,7 +180,7 @@ def test_resolve_inputs_builds_ordered_local_candidates_then_verified_cos(tmp_pa
         def get_bytes(self, key: str) -> bytes | None:
             values = {
                 "versions/ios/entry.json": entry_bytes,
-                "internal/releases/ios/version_9/release.json": metadata_bytes,
+                "ios/version_9/release.json": metadata_bytes,
             }
             return values.get(key)
 

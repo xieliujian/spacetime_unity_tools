@@ -257,16 +257,16 @@ def test_platform_toml_contains_android_and_ios_mobile_audio_settings() -> None:
 
 
 def test_platform_toml_contains_mobile_hotupdate_repository_settings() -> None:
-    """验证 Android、iOS 使用本地 Git 仓库、双写 COS 并配置多本地入口。"""
+    """验证 Android、iOS 先写私有 GitHub 仓库、再写 COS 并配置多本地入口。"""
     platforms = PLATFORM_CONFIG.load_platforms()
 
     for platform in ("android", "ios"):
         settings = platforms[platform]
-        assert settings["cdn_repo"].startswith(
-            "file:///Users/xieliujian/spacetime_unity/local_hotupdate/"
+        assert settings["cdn_repo"] == (
+            "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
         )
-        assert settings["publish_state_repo"].startswith(
-            "file:///Users/xieliujian/spacetime_unity/local_hotupdate/"
+        assert settings["publish_state_repo"] == (
+            "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
         )
         assert settings["hotupdate_branch"] == "main"
         assert settings["upload_job"].endswith("_Res_Upload")
