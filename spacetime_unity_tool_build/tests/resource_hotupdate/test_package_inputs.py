@@ -65,6 +65,7 @@ def test_runtime_inputs_write_entry_configuration_and_current_manifest(tmp_path:
         "allowEmptyBaselineForDebug": False,
         "enableShaderVariantCollectionWarmup": False,
         "requestTimeoutSeconds": 15,
+        "entryProbeTimeoutSeconds": 2,
         "maxExtractedFileBytes": 8 * 1024 * 1024 * 1024,
         "fileRetryCount": 2,
         "retryDelaySeconds": 1.0,

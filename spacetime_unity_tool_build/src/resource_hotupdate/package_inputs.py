@@ -15,6 +15,7 @@ from resource_hotupdate.snapshot import _scan_source
 
 _INT32_MAX = 2**31 - 1
 _DEFAULT_TIMEOUT_SECONDS = 15
+_DEFAULT_ENTRY_PROBE_TIMEOUT_SECONDS = 2
 _DEFAULT_MAX_EXTRACTED_BYTES = 8 * 1024 * 1024 * 1024
 _DEFAULT_RETRY_COUNT = 2
 _DEFAULT_RETRY_DELAY_SECONDS = 1.0
@@ -96,6 +97,7 @@ def write_hotupdate_runtime_inputs(
     allow_empty_baseline_for_debug: bool = False,
     enable_shader_variant_collection_warmup: bool = False,
     request_timeout_seconds: int = _DEFAULT_TIMEOUT_SECONDS,
+    entry_probe_timeout_seconds: int = _DEFAULT_ENTRY_PROBE_TIMEOUT_SECONDS,
     max_extracted_file_bytes: int = _DEFAULT_MAX_EXTRACTED_BYTES,
     file_retry_count: int = _DEFAULT_RETRY_COUNT,
     retry_delay_seconds: float = _DEFAULT_RETRY_DELAY_SECONDS,
@@ -109,6 +111,12 @@ def write_hotupdate_runtime_inputs(
     else:
         version = _validate_package_version(package_version)
     validated_entry_url = validate_entry_url(entry_url)
+    if (
+        not isinstance(entry_probe_timeout_seconds, int)
+        or isinstance(entry_probe_timeout_seconds, bool)
+        or entry_probe_timeout_seconds <= 0
+    ):
+        raise ValueError("入口探测超时必须是正整数")
     validated_entry_urls = [validated_entry_url]
     for fallback_entry_url in fallback_entry_urls:
         validated_fallback = validate_entry_url(fallback_entry_url)
@@ -125,6 +133,7 @@ def write_hotupdate_runtime_inputs(
         "allowEmptyBaselineForDebug": allow_empty_baseline_for_debug,
         "enableShaderVariantCollectionWarmup": enable_shader_variant_collection_warmup,
         "requestTimeoutSeconds": request_timeout_seconds,
+        "entryProbeTimeoutSeconds": entry_probe_timeout_seconds,
         "maxExtractedFileBytes": max_extracted_file_bytes,
         "fileRetryCount": file_retry_count,
         "retryDelaySeconds": retry_delay_seconds,
