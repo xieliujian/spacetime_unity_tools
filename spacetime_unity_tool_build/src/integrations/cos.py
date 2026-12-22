@@ -167,9 +167,13 @@ class TencentCosGateway:
     @staticmethod
     def _status_code(error: Exception) -> int | None:
         """从 SDK 异常提取 HTTP 状态码，无法识别时返回 ``None``。"""
-        value = getattr(error, "status_code", None)
-        if callable(value):
-            value = value()
+        getter = getattr(error, "get_status_code", None)
+        if callable(getter):
+            value = getter()
+        else:
+            value = getattr(error, "status_code", None)
+            if callable(value):
+                value = value()
         return value if isinstance(value, int) else None
 
     @classmethod

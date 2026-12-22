@@ -32,6 +32,14 @@ class _FakeSdkClient:
         }
 
 
+class _MissingObjectError(Exception):
+    """模拟腾讯云 SDK 通过 get_status_code 暴露 404 的服务异常。"""
+
+    def get_status_code(self) -> int:
+        """返回服务端 HTTP 状态码。"""
+        return 404
+
+
 def test_put_bytes_maps_sdk_supported_headers_and_metadata() -> None:
     """SDK 参数必须使用命名映射，不能传入未支持的 Headers 参数。"""
     client = _FakeSdkClient()
@@ -63,3 +71,25 @@ def test_from_environment_rejects_missing_credentials(monkeypatch: pytest.Monkey
 
     with pytest.raises(RuntimeError, match="COS_SECRET_ID"):
         TencentCosGateway.from_environment("bucket-1250000000", "ap-shanghai")
+
+
+def test_missing_objects_map_sdk_404_to_none() -> None:
+    """SDK 的 get_status_code 返回 404 时读取和对象头查询都应映射为不存在。"""
+
+    class _MissingClient:
+        def put_object(self, **_kwargs: object) -> object:
+            """满足构造器的最小操作接口检查，本测试不调用上传。"""
+            raise AssertionError("不应调用上传")
+
+        def get_object(self, **_kwargs: object) -> object:
+            """模拟读取不存在对象。"""
+            raise _MissingObjectError()
+
+        def head_object(self, **_kwargs: object) -> object:
+            """模拟查询不存在对象头。"""
+            raise _MissingObjectError()
+
+    gateway = TencentCosGateway(_MissingClient(), "bucket-1250000000")
+
+    assert gateway.get_bytes("versions/android/entry.json") is None
+    assert gateway.head("versions/android/entry.json") is None
