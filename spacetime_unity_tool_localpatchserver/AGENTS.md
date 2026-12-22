@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本目录实现本地补丁服务器，主要语言为 Go。资源热更新能力负责从配置的 GitHub CDN 仓库同步资源，并通过内网地址为 Android、iOS 客户端提供服务。
+本目录实现本地补丁服务器，主要语言为 Go。资源热更新能力从配置的 HTTPS 或本机 `file://` CDN Git 仓库同步资源，并通过内网地址为 Android、iOS 客户端提供服务；GitHub 不再是运行时依赖。
 
 ## 架构边界
 
@@ -12,7 +12,7 @@
 ## 同步规则
 
 - `repository_url`、`branch`、平台目录、版本目录、缓存目录和监听地址均来自配置。测试阶段可以使用公开仓库，私有仓库令牌只从环境变量读取，禁止写入 YAML、日志或错误响应。
-- 同时支持 Windows amd64 和 macOS arm64/amd64 手动启动。运行目录位于源码仓库外，启动脚本只选中并运行对应平台二进制，不注册系统服务或 LaunchAgent。
+- 同时支持 Windows amd64 和 macOS arm64/amd64。运行目录位于源码仓库外，启动脚本选择并运行对应平台二进制；macOS 测试机按部署要求启用 `RunAtLoad`、`KeepAlive` 的 LaunchAgent 开机自启，Windows 启动方式由运行机单独配置。
 - `public_base_url` 支持 `auto` 按请求 Host 生成当前实例的内网地址；Windows 与 Mac mini 各自运行同步循环并维护独立缓存，不共享运行目录。
 - 缓存键必须包含仓库地址、分支、平台路径和版本路径。修改任一输入后不得混用旧缓存。
 - Git 命令必须以独立参数数组执行，禁止把配置值拼接到 shell。URL 和分支在调用前做格式校验。

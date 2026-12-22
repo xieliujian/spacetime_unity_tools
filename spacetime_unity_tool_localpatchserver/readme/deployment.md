@@ -43,7 +43,7 @@ curl http://localhost:8090/api/config
 
 ## Windows 与 Mac mini 内网运行包
 
-资源热更测试使用源码仓库外的独立运行目录，不注册 Windows 服务、macOS LaunchAgent 或开机自启。Windows 在源码目录执行 `build-runtime.ps1`，得到 `dist/windows-amd64` 和 `dist/macos-universal`。
+资源热更测试使用源码仓库外的独立运行目录。Windows 在源码目录执行 `build-runtime.ps1`，得到 `dist/windows-amd64` 和 `dist/macos-universal`。macOS 测试机通过 `~/Library/LaunchAgents/local.spacetime.localpatchserver.plist` 启用开机自启与异常退出拉起；停止维护时先 `launchctl disable` 再 `bootout`，不能只杀子进程，否则 `KeepAlive` 会重新拉起。
 
 Windows 运行目录为 `D:\xieliujian\spacetime_localpatchserver_runtime`，测试人员双击 `start_localpatchserver.bat`。Mac mini 运行目录为 `/Users/xieliujian/spacetime_localpatchserver_runtime`，测试人员双击 `start_localpatchserver.command`；脚本通过 `uname -m` 选择 `patchserver-darwin-arm64` 或 `patchserver-darwin-amd64`。
 
@@ -57,7 +57,7 @@ http://<本机内网 IP>:8090/api/hotupdate/status
 http://<本机内网 IP>:8090/hotupdate/android/entry.json
 ```
 
-私有 GitHub CDN 仓库启动前设置 `GITHUB_SYNC_TOKEN`。运行机器需要安装 Git 并能访问配置的 GitHub 地址；局域网客户端只需要访问本机 `8090` 端口。
+运行机器需要安装 Git。当前 Mac 的 `repository_url` 使用本机可写仓库的 `file:///Users/xieliujian/spacetime_unity/local_hotupdate/spacetime_game_template_res_cdn.git`；旧 HTTPS GitHub 仓库只保留兼容读取能力，不再接收 Upload。局域网客户端只需要访问运行机器的 `8090` 端口。
 
 ## 通用生产部署
 
