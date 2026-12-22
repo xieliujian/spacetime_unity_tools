@@ -26,11 +26,13 @@ class _MemoryCosGateway:
     def __init__(self) -> None:
         self.objects: dict[str, tuple[bytes, str]] = {}
         self.put_order: list[str] = []
+        self.get_order: list[str] = []
 
     def list_keys(self, prefix: str) -> tuple[str, ...]:
         return tuple(sorted(key for key in self.objects if key.startswith(prefix)))
 
     def get_bytes(self, key: str) -> bytes | None:
+        self.get_order.append(key)
         item = self.objects.get(key)
         return None if item is None else item[0]
 
@@ -175,6 +177,7 @@ def test_mirror_is_idempotent_for_same_version_and_content(tmp_path: Path) -> No
         "android/version_3/file_list.txt.zip",
         "android/version_3/release.json",
     }
+    assert all(key not in gateway.get_order for key in second.reused_keys)
 
 
 def test_import_existing_git_checkout_uploads_all_versions_once(tmp_path: Path) -> None:

@@ -164,6 +164,13 @@ def _put_idempotent(
 ) -> None:
     """上传对象；仅当同名同内容且由本次任务重试时按幂等成功处理。"""
     digest = _sha256(content)
+    if forbid_overwrite:
+        existing_head = gateway.head(key)
+        if existing_head is not None:
+            if existing_head.size == len(content) and existing_head.sha256 == digest:
+                reused.append(key)
+                return
+            raise PublishError(f"COS 已存在不同内容的不可变对象: {key}")
     try:
         result: CosObjectHead = gateway.put_bytes(
             key,
@@ -173,8 +180,8 @@ def _put_idempotent(
             forbid_overwrite=forbid_overwrite,
         )
     except CosObjectExistsError as error:
-        existing = gateway.get_bytes(key)
-        if existing is None or existing != content:
+        existing_head = gateway.head(key)
+        if existing_head is None or existing_head.size != len(content) or existing_head.sha256 != digest:
             raise PublishError(f"COS 已存在不同内容的不可变对象: {key}") from error
         reused.append(key)
     else:
