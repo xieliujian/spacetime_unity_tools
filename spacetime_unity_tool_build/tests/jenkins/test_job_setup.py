@@ -257,23 +257,27 @@ def test_platform_toml_contains_android_and_ios_mobile_audio_settings() -> None:
 
 
 def test_platform_toml_contains_mobile_hotupdate_repository_settings() -> None:
-    """验证 Android、iOS 上传任务地址、CDN 仓库与比较状态仓库均来自配置。"""
+    """验证 Android、iOS 使用本地 Git 仓库、双写 COS 并配置多本地入口。"""
     platforms = PLATFORM_CONFIG.load_platforms()
 
     for platform in ("android", "ios"):
         settings = platforms[platform]
-        assert settings["cdn_repo"] == (
-            "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
+        assert settings["cdn_repo"].startswith(
+            "file:///Users/xieliujian/spacetime_unity/local_hotupdate/"
         )
-        assert settings["publish_state_repo"] == (
-            "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
+        assert settings["publish_state_repo"].startswith(
+            "file:///Users/xieliujian/spacetime_unity/local_hotupdate/"
         )
         assert settings["hotupdate_branch"] == "main"
         assert settings["upload_job"].endswith("_Res_Upload")
         assert settings["upload_job"] == JOB_SETUP.PRESETS[f"{platform}_upload"]["job"]
         assert settings["hotupdate_entry_url"] == (
-            f"http://192.168.199.244:8090/hotupdate/{platform}/entry.json"
+            f"http://192.168.199.180:8090/hotupdate/{platform}/entry.json"
         )
+        assert "192.168.5.62:8090" in settings["hotupdate_local_entry_urls"]
+        assert settings["cos_bucket"] == "spacetime-game-template-res-cdn-1251962014"
+        assert settings["cos_region"] == "ap-shanghai"
+        assert settings["cos_file_list_base_url"].endswith(f"/{platform}")
     assert "upload_job" not in platforms["windows"]
 
 

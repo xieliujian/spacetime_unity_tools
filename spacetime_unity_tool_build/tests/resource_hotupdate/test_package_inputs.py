@@ -121,6 +121,29 @@ def test_runtime_inputs_can_explicitly_enable_variant_collection_warmup(
     assert config["enableShaderVariantCollectionWarmup"] is True
 
 
+def test_runtime_inputs_write_ordered_local_and_cos_entry_candidates(tmp_path: Path) -> None:
+    """运行配置必须保留本地优先、COS 兜底的完整入口顺序。"""
+    source = tmp_path / "StreamingAssets"
+    _write(source / "ui/login.assetbundle", b"bundle-content")
+    home = "http://192.168.199.180:8090/hotupdate/android/entry.json"
+    company = "http://192.168.5.62:8090/hotupdate/android/entry.json"
+    cos = (
+        "https://spacetime-game-template-res-cdn-1251962014.cos.ap-shanghai.myqcloud.com/"
+        "versions/android/entry.json"
+    )
+
+    write_hotupdate_runtime_inputs(
+        source,
+        3,
+        home,
+        fallback_entry_urls=(company, cos),
+    )
+
+    config = json.loads((source / "hotupdate.json").read_text(encoding="utf-8"))
+    assert config["entryUrl"] == home
+    assert config["entryUrls"] == [home, company, cos]
+
+
 @pytest.mark.parametrize(
     ("package_version", "entry_url"),
     (

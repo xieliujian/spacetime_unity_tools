@@ -21,7 +21,9 @@ if str(BUILD_SRC) not in sys.path:
     sys.path.insert(0, str(BUILD_SRC))
 
 from core.errors import PublishError  # noqa: E402
+from integrations.cos import TencentCosGateway  # noqa: E402
 from integrations.git_repository import GitCliRepository  # noqa: E402
+from resource_hotupdate.cos_mirror import mirror_published_release  # noqa: E402
 from resource_hotupdate.git_publish import (  # noqa: E402
     GitPublishIncompleteError,
     GitPublishResult,
@@ -101,7 +103,8 @@ def main() -> int:
         return 1
 
     try:
-        result = publish_git_release(request, gateway=GitCliRepository())
+        git_gateway = GitCliRepository()
+        result = publish_git_release(request, gateway=git_gateway)
     except GitPublishIncompleteError as error:
         partial = error.result
         print(f"[run_upload_res] 发布状态同步失败：{error.detail}", file=sys.stderr)
@@ -115,6 +118,32 @@ def main() -> int:
         return 1
 
     _print_result(result)
+
+    cos_bucket = settings.get("cos_bucket", "").strip()
+    if cos_bucket:
+        cos_region = settings.get("cos_region", "").strip()
+        cos_base_url = settings.get("cos_file_list_base_url", "").strip()
+        try:
+            mirror = mirror_published_release(
+                request.platform,
+                request.cdn,
+                result.cdn_commit,
+                cos_base_url,
+                gateway=TencentCosGateway.from_environment(cos_bucket, cos_region),
+                git_gateway=git_gateway,
+                workspace_root=request.workspace_root,
+            )
+        except (OSError, PublishError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+            print(f"[run_upload_res] 本地发布成功，COS 镜像失败：{error}", file=sys.stderr)
+            _report(format_failure_line(result.metadata, cdn_commit=result.cdn_commit))
+            return 1
+        print(
+            "[upload] cos_mirror="
+            f"platform={mirror.platform.value} version={mirror.file_list_no} "
+            f"uploaded={len(mirror.uploaded_keys)} reused={len(mirror.reused_keys)} "
+            f"entry={mirror.entry_url}",
+            flush=True,
+        )
     return 0
 
 

@@ -264,6 +264,19 @@ def test_android_package_release_rejects_http_entry_url() -> None:
     ANDROID_SCRIPT._validate_entry_url_for_build(https_url, False)
 
 
+def test_android_package_filters_local_http_candidates_only_for_release() -> None:
+    """Debug 保留本地优先顺序，Release 跳过 HTTP 本地候选并使用 COS 兜底。"""
+    home = "http://192.168.199.180:8090/hotupdate/android/entry.json"
+    company = "http://192.168.5.62:8090/hotupdate/android/entry.json"
+    cos = "https://bucket.invalid/versions/android/entry.json"
+
+    debug = ANDROID_SCRIPT._select_entry_urls_for_build(home, (company, cos), True)
+    release = ANDROID_SCRIPT._select_entry_urls_for_build(home, (company, cos), False)
+
+    assert debug == (home, company, cos)
+    assert release == (cos,)
+
+
 def test_android_package_writes_runtime_inputs_after_resource_sync(tmp_path: Path) -> None:
     """Android 包必须把入口配置和最终包内清单写入 StreamingAssets。"""
     root = tmp_path / "template"
@@ -576,6 +589,19 @@ def test_ios_empty_baseline_is_forbidden_for_release(monkeypatch: Any) -> None:
 
     assert error is not None
     assert "只允许 Debug" in str(error)
+
+
+def test_ios_package_filters_local_http_candidates_only_for_release() -> None:
+    """iOS Debug 保留本地到 COS 的顺序，Release 只保留 HTTPS 的 COS。"""
+    home = "http://192.168.199.180:8090/hotupdate/ios/entry.json"
+    company = "http://192.168.5.62:8090/hotupdate/ios/entry.json"
+    cos = "https://bucket.invalid/versions/ios/entry.json"
+
+    debug = IOS_SCRIPT._select_entry_urls_for_build(home, (company, cos), True)
+    release = IOS_SCRIPT._select_entry_urls_for_build(home, (company, cos), False)
+
+    assert debug == (home, company, cos)
+    assert release == (cos,)
 
 
 def test_ios_resource_sync_materializes_exact_commit(tmp_path: Path, monkeypatch: Any) -> None:

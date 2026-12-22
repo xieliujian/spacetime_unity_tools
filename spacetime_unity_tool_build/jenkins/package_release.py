@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 MODULE_DIR = Path(__file__).resolve().parent
 BUILD_SRC = MODULE_DIR.parent / "src"
@@ -32,6 +33,8 @@ from platform_config import (  # noqa: E402
     load_platform,
     remote_url_for_host,
 )
+from integrations.cos import TencentCosGateway  # noqa: E402
+from ports.cos_storage import CosObjectGateway  # noqa: E402
 from resource_hotupdate.package_inputs import validate_entry_url  # noqa: E402
 from resource_hotupdate.release_metadata import ReleaseMetadata  # noqa: E402
 
@@ -55,6 +58,74 @@ class PublishedPackageInputs:
     resource_version: int
     entry_url: str
     cdn_commit: str
+    fallback_entry_urls: tuple[str, ...] = ()
+
+
+def _platform_entry_candidates(platform_name: str, settings: Mapping[str, str]) -> tuple[str, ...]:
+    """读取本地候选并追加 COS 兜底入口，返回去重后的有序列表。"""
+    primary = validate_entry_url(_require_text(settings, "hotupdate_entry_url"))
+    configured = settings.get("hotupdate_local_entry_urls", "").strip()
+    local_values = [primary]
+    if configured:
+        for raw_value in configured.replace("\n", ",").split(","):
+            value = raw_value.strip()
+            if not value:
+                continue
+            try:
+                local_values.append(validate_entry_url(value))
+            except ValueError as error:
+                raise RuntimeError(f"平台配置本地热更入口非法: {error}") from error
+    ordered: list[str] = []
+    for value in local_values:
+        if value not in ordered:
+            ordered.append(value)
+
+    base_value = settings.get("cos_file_list_base_url", "").strip()
+    if base_value:
+        base = validate_entry_url(base_value).rstrip("/")
+        parsed = urlsplit(base)
+        path = parsed.path.rstrip("/")
+        parent = path.rsplit("/", 1)[0] if "/" in path else ""
+        cos_entry = f"{parsed.scheme}://{parsed.netloc}{parent}/versions/{platform_name}/entry.json"
+        ordered.append(cos_entry)
+    return tuple(ordered)
+
+
+def _cos_metadata_key(platform_name: str, version: int) -> str:
+    """返回 COS 私有发布来源记录键。"""
+    return f"internal/releases/{platform_name}/version_{version}/release.json"
+
+
+def _verify_cos_matches_local(
+    platform_name: str,
+    version: int,
+    local_metadata: ReleaseMetadata,
+    settings: Mapping[str, str],
+    gateway: CosObjectGateway,
+) -> None:
+    """确认 COS 当前入口和私有来源记录与本地 Git 已发布版本完全一致。"""
+    expected_base = validate_entry_url(_require_text(settings, "cos_file_list_base_url")).rstrip("/")
+    entry_bytes = gateway.get_bytes(f"versions/{platform_name}/entry.json")
+    if entry_bytes is None:
+        raise RuntimeError("COS 尚未镜像当前平台入口，请先成功执行资源上传")
+    try:
+        raw = json.loads(entry_bytes.decode("utf-8"), object_pairs_hook=_unique_json_object)
+    except (UnicodeDecodeError, ValueError) as error:
+        raise RuntimeError("COS 已发布入口非法") from error
+    if not isinstance(raw, dict):
+        raise RuntimeError("COS 已发布入口顶层非法")
+    raw_entry = cast(dict[str, object], raw)
+    if raw_entry.get("file_list_no") != version or raw_entry.get("file_list_base_url") != expected_base:
+        raise RuntimeError("COS 镜像版本或基础地址与本地已发布版本不一致")
+    metadata_bytes = gateway.get_bytes(_cos_metadata_key(platform_name, version))
+    if metadata_bytes is None:
+        raise RuntimeError("COS 缺少当前版本的私有来源记录")
+    try:
+        cos_metadata = ReleaseMetadata.from_json_bytes(metadata_bytes)
+    except ValueError as error:
+        raise RuntimeError("COS 私有来源记录非法") from error
+    if cos_metadata != local_metadata:
+        raise RuntimeError("COS 镜像来源记录与本地已发布版本不一致")
 
 
 def _require_text(settings: Mapping[str, str], field_name: str) -> str:
@@ -294,7 +365,10 @@ def _resolve_snapshot_version(
 
 
 def resolve_published_package_inputs(
-    platform_name: str, settings: Mapping[str, str]
+    platform_name: str,
+    settings: Mapping[str, str],
+    *,
+    cos_gateway: CosObjectGateway | None = None,
 ) -> PublishedPackageInputs:
     """从平台当前已发布 CDN 快照解析移动端打包输入。
 
@@ -316,21 +390,32 @@ def resolve_published_package_inputs(
         raise RuntimeError(f"自动解析已发布资源不支持平台: {normalized_platform}")
     cdn_repo = _require_text(settings, "cdn_repo")
     branch = _require_text(settings, "hotupdate_branch")
-    entry_url = _require_text(settings, "hotupdate_entry_url")
-    try:
-        entry_url = validate_entry_url(entry_url)
-    except ValueError as error:
-        raise RuntimeError(f"平台配置 hotupdate_entry_url 非法: {error}") from error
+    entry_candidates = _platform_entry_candidates(normalized_platform, settings)
+    entry_url = entry_candidates[0]
 
     with tempfile.TemporaryDirectory(prefix="spacetime-published-resource-") as temporary:
         repository = Path(temporary) / "cdn"
         cdn_commit = _clone_cdn_snapshot(cdn_repo, branch, repository)
         version, metadata = _resolve_snapshot_version(repository, normalized_platform)
+    if settings.get("cos_file_list_base_url", "").strip():
+        gateway = cos_gateway
+        if gateway is None:
+            bucket = _require_text(settings, "cos_bucket")
+            region = _require_text(settings, "cos_region")
+            gateway = TencentCosGateway.from_environment(bucket, region)
+        _verify_cos_matches_local(
+            normalized_platform,
+            version,
+            metadata,
+            settings,
+            gateway,
+        )
     return PublishedPackageInputs(
         resource_commit=metadata.buildres_commit,
         resource_version=version,
         entry_url=entry_url,
         cdn_commit=cdn_commit,
+        fallback_entry_urls=entry_candidates[1:],
     )
 
 
@@ -356,6 +441,7 @@ def build_packager_environment(
     environment["RESOURCE_COMMIT"] = inputs.resource_commit
     environment["RESOURCE_VERSION"] = str(inputs.resource_version)
     environment["HOTUPDATE_ENTRY_URL"] = inputs.entry_url
+    environment["HOTUPDATE_FALLBACK_ENTRY_URLS"] = "\n".join(inputs.fallback_entry_urls)
     return environment
 
 

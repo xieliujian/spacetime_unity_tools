@@ -61,9 +61,12 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 | `resource_dir` | 工作区里克隆资源仓库的目录名 |
 | `audio_source` | FMOD 银行来源目录 |
 | `build_target` | Unity 构建目标 |
-| `cdn_repo` | 完整版本 CDN 仓库，仅移动端 Upload 使用 |
-| `publish_state_repo` | 派生比较状态仓库，仅移动端 Upload 使用 |
+| `cdn_repo` | 本机可写 Git CDN 仓库，仅移动端 Upload 使用 |
+| `publish_state_repo` | 本机派生比较状态仓库，仅移动端 Upload 使用 |
 | `hotupdate_branch` | CDN 与比较状态仓库分支 |
+| `hotupdate_entry_url` | 默认本地入口，也是旧单入口配置的首项 |
+| `hotupdate_local_entry_urls` | 逗号分隔的本地入口候选，按家庭、公司顺序探测 |
+| `cos_bucket`、`cos_region`、`cos_file_list_base_url` | 上传后镜像的 COS 目标和安装包内兜底绝对基础地址 |
 | `upload_job` | 资源构建成功后自动触发的 Jenkins Upload 任务名 |
 
 当前内容：
@@ -99,7 +102,7 @@ Upload 任务从 `platforms.toml` 读取 BuildRes、CDN、发布状态仓库及�
 
 Android 打包的 gradle 按顺序解析：导出工程里的 `gradlew`/`gradlew.bat`、环境变量 `GRADLE_EXE`、Windows 默认路径、PATH 上的 `gradle`。
 
-Android、iOS 的 Jenkins 打包页面只保留打包开关、Debug 和空基线测试开关，不再要求填写资源身份。Jenkins 命令先执行 `package_release.py`，它从 `platforms.toml` 读取 `cdn_repo`、`hotupdate_branch` 和客户端可达的 `hotupdate_entry_url`，在临时浅克隆中固定 CDN 分支的当前提交，再读取同一提交里的 `versions/<platform>/entry.json` 与入口所指向的 `{platform}/version_N/release.json`。平台、版本号、版本目录和完整 BuildRes 提交必须完全一致，否则在修改资源目录前失败。CDN 还没有任何成功发布版本时，任务明确提示先上传资源，不会自行创建版本或读取 BuildRes 最新提交。控制台会记录 CDN 提交、资源提交、资源版本和入口，便于审计本次 IPA/APK 实际使用的快照。
+Android、iOS 的 Jenkins 打包页面只保留打包开关、Debug 和空基线测试开关，不再要求填写资源身份。Jenkins 命令先执行 `package_release.py`，它从本机 `cdn_repo` 的 `hotupdate_branch` 固定已发布提交并读取 `versions/<platform>/entry.json` 和对应 `release.json`，再核对 COS 入口与私有来源记录属于同一版本和同一 BuildRes 提交。生成的 `hotupdate.json.entryUrls` 依次保存本地候选与 COS，Debug 保留 HTTP 本地入口，Release 只保留 HTTPS。控制台会记录本地 CDN 提交、资源提交、资源版本和入口候选，便于审计本次 IPA/APK 实际使用的快照。
 
 `package_release.py` 随后把解析结果显式传给原打包入口，底层脚本仍严格接收以下固定输入：
 

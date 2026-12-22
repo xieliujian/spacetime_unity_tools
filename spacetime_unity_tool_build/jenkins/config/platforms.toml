@@ -19,14 +19,20 @@ build_target = "StandaloneWindows64"
 label = "Android"
 # 该平台的资源仓库地址，资源任务提交到这里
 resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_android.git"
-# 同步增量对象目录、每版完整清单和版本入口的 CDN 仓库，仅 Upload 任务写入
-cdn_repo = "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
+# 本机 Git CDN 仓库，仅 Upload 任务写入，由 localpatchserver 通过 file:// 同步
+cdn_repo = "file:///Users/xieliujian/spacetime_unity/local_hotupdate/spacetime_game_template_res_cdn.git"
 # 派生比较状态仓库，只供 Upload 任务维护，不提供给客户端
-publish_state_repo = "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
+publish_state_repo = "file:///Users/xieliujian/spacetime_unity/local_hotupdate/spacetime_game_template_res_publish_state.git"
 # 热更发布仓库分支
 hotupdate_branch = "main"
-# 客户端可达的 localpatchserver 当前入口，供移动端打包自动解析已发布版本
-hotupdate_entry_url = "http://192.168.199.244:8090/hotupdate/android/entry.json"
+# 默认本地入口；客户端运行时先请求下面的本地候选，最后才回退 COS
+hotupdate_entry_url = "http://192.168.199.180:8090/hotupdate/android/entry.json"
+# 逗号分隔的本地入口候选；家里和公司机器各自可达的 LAN 地址都列在这里
+hotupdate_local_entry_urls = "http://192.168.199.180:8090/hotupdate/android/entry.json,http://192.168.5.62:8090/hotupdate/android/entry.json"
+# Upload 同时镜像到该 COS 桶，直接客户端使用绝对平台基础地址
+cos_bucket = "spacetime-game-template-res-cdn-1251962014"
+cos_region = "ap-shanghai"
+cos_file_list_base_url = "https://spacetime-game-template-res-cdn-1251962014.cos.ap-shanghai.myqcloud.com/android"
 # Jenkins Upload 任务名，供资源打包完成后自动触发
 upload_job = "spacetime_template_Android_Res_Upload"
 # 工作区里克隆资源仓库的目录名，与 Windows 分开避免互相覆盖
@@ -41,14 +47,20 @@ build_target = "Android"
 label = "iOS"
 # 该平台的资源仓库地址，资源任务提交到这里
 resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_ios.git"
-# 同步增量对象目录、每版完整清单和版本入口的 CDN 仓库，仅 Upload 任务写入
-cdn_repo = "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
+# 本机 Git CDN 仓库，仅 Upload 任务写入，由 localpatchserver 通过 file:// 同步
+cdn_repo = "file:///Users/xieliujian/spacetime_unity/local_hotupdate/spacetime_game_template_res_cdn.git"
 # 派生比较状态仓库，只供 Upload 任务维护，不提供给客户端
-publish_state_repo = "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
+publish_state_repo = "file:///Users/xieliujian/spacetime_unity/local_hotupdate/spacetime_game_template_res_publish_state.git"
 # 热更发布仓库分支
 hotupdate_branch = "main"
-# 客户端可达的 localpatchserver 当前入口，供移动端打包自动解析已发布版本
-hotupdate_entry_url = "http://192.168.199.244:8090/hotupdate/ios/entry.json"
+# 默认本地入口；客户端运行时先请求下面的本地候选，最后才回退 COS
+hotupdate_entry_url = "http://192.168.199.180:8090/hotupdate/ios/entry.json"
+# 逗号分隔的本地入口候选；家里和公司机器各自可达的 LAN 地址都列在这里
+hotupdate_local_entry_urls = "http://192.168.199.180:8090/hotupdate/ios/entry.json,http://192.168.5.62:8090/hotupdate/ios/entry.json"
+# Upload 同时镜像到该 COS 桶，直接客户端使用绝对平台基础地址
+cos_bucket = "spacetime-game-template-res-cdn-1251962014"
+cos_region = "ap-shanghai"
+cos_file_list_base_url = "https://spacetime-game-template-res-cdn-1251962014.cos.ap-shanghai.myqcloud.com/ios"
 # Jenkins Upload 任务名，供资源打包完成后自动触发
 upload_job = "spacetime_template_iOS_Res_Upload"
 # 工作区里克隆资源仓库的目录名，与 Windows、Android 分开避免互相覆盖

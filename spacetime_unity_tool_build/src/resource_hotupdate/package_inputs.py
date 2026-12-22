@@ -92,6 +92,7 @@ def write_hotupdate_runtime_inputs(
     package_version: int,
     entry_url: str,
     *,
+    fallback_entry_urls: tuple[str, ...] = (),
     allow_empty_baseline_for_debug: bool = False,
     enable_shader_variant_collection_warmup: bool = False,
     request_timeout_seconds: int = _DEFAULT_TIMEOUT_SECONDS,
@@ -108,10 +109,16 @@ def write_hotupdate_runtime_inputs(
     else:
         version = _validate_package_version(package_version)
     validated_entry_url = validate_entry_url(entry_url)
+    validated_entry_urls = [validated_entry_url]
+    for fallback_entry_url in fallback_entry_urls:
+        validated_fallback = validate_entry_url(fallback_entry_url)
+        if validated_fallback in validated_entry_urls:
+            raise ValueError("热更入口候选不得重复")
+        validated_entry_urls.append(validated_fallback)
     internal_manifest = (
         b"" if allow_empty_baseline_for_debug else create_internal_file_list(source_dir, version)
     )
-    config = {
+    config: dict[str, object] = {
         "enabled": True,
         "entryUrl": validated_entry_url,
         "packageVersion": version,
@@ -123,6 +130,8 @@ def write_hotupdate_runtime_inputs(
         "retryDelaySeconds": retry_delay_seconds,
         "maxConcurrentDownloads": max_concurrent_downloads,
     }
+    if len(validated_entry_urls) > 1:
+        config["entryUrls"] = validated_entry_urls
     config_bytes = (
         json.dumps(config, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     ).encode("utf-8")

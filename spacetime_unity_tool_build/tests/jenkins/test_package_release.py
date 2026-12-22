@@ -147,3 +147,81 @@ def test_build_packager_environment_replaces_stale_manual_values() -> None:
         "https://patch.example.invalid/hotupdate/ios/entry.json"
     )
     assert environment["BUILD_DEBUG"] == "true"
+
+
+def test_resolve_inputs_builds_ordered_local_candidates_then_verified_cos(tmp_path: Path) -> None:
+    """打包入口先列本地候选，并在 COS 入口与私有来源记录一致时追加 COS。"""
+    repository, cdn_commit = _create_cdn_repository(tmp_path)
+    cos_base = "https://bucket.invalid/ios"
+    home = "http://192.168.199.180:8090/hotupdate/ios/entry.json"
+    company = "http://192.168.5.62:8090/hotupdate/ios/entry.json"
+    cos_entry = "https://bucket.invalid/versions/ios/entry.json"
+    settings = _settings(repository)
+    settings.update(
+        {
+            "hotupdate_entry_url": home,
+            "hotupdate_local_entry_urls": f"{home},{company}",
+            "cos_bucket": "bucket-1250000000",
+            "cos_region": "ap-shanghai",
+            "cos_file_list_base_url": cos_base,
+        }
+    )
+    metadata_bytes = (repository / "ios" / "version_9" / "release.json").read_bytes()
+    entry_bytes = json.dumps(
+        {
+            "encoding": "utf-8",
+            "file_list_base_url": cos_base,
+            "file_list_no": 9,
+            "schema_version": 1,
+        }
+    ).encode("utf-8")
+
+    class _Gateway:
+        def get_bytes(self, key: str) -> bytes | None:
+            values = {
+                "versions/ios/entry.json": entry_bytes,
+                "internal/releases/ios/version_9/release.json": metadata_bytes,
+            }
+            return values.get(key)
+
+    inputs = PACKAGE_RELEASE.resolve_published_package_inputs(
+        "ios", settings, cos_gateway=_Gateway()
+    )
+
+    assert inputs.entry_url == home
+    assert inputs.fallback_entry_urls == (company, cos_entry)
+    assert inputs.cdn_commit == cdn_commit
+    environment = PACKAGE_RELEASE.build_packager_environment(inputs, {})
+    assert environment["HOTUPDATE_ENTRY_URL"] == home
+    assert environment["HOTUPDATE_FALLBACK_ENTRY_URLS"] == f"{company}\n{cos_entry}"
+
+
+def test_resolve_inputs_rejects_cos_version_not_matching_local(tmp_path: Path) -> None:
+    """COS 镜像版本不同不能进入同一安装包的双入口配置。"""
+    repository, _ = _create_cdn_repository(tmp_path)
+    cos_base = "https://bucket.invalid/ios"
+    entry_bytes = json.dumps(
+        {
+            "encoding": "utf-8",
+            "file_list_base_url": cos_base,
+            "file_list_no": 10,
+            "schema_version": 1,
+        }
+    ).encode("utf-8")
+
+    class _Gateway:
+        def get_bytes(self, key: str) -> bytes | None:
+            return entry_bytes if key == "versions/ios/entry.json" else None
+
+    settings = _settings(repository)
+    settings.update(
+        {
+            "cos_bucket": "bucket-1250000000",
+            "cos_region": "ap-shanghai",
+            "cos_file_list_base_url": cos_base,
+        }
+    )
+    with pytest.raises(RuntimeError, match="COS 镜像版本"):
+        PACKAGE_RELEASE.resolve_published_package_inputs(
+            "ios", settings, cos_gateway=_Gateway()
+        )

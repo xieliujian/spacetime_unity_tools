@@ -69,6 +69,7 @@ RESOURCE_COMMIT_PATTERN = re.compile(r"^[0-9a-fA-F]{40}$")
 RESOURCE_COMMIT_ENV = "RESOURCE_COMMIT"
 RESOURCE_VERSION_ENV = "RESOURCE_VERSION"
 HOTUPDATE_ENTRY_URL_ENV = "HOTUPDATE_ENTRY_URL"
+HOTUPDATE_FALLBACK_ENTRY_URLS_ENV = "HOTUPDATE_FALLBACK_ENTRY_URLS"
 EMPTY_BASELINE_ENV = "HOTUPDATE_TEST_EMPTY_BASELINE"
 INT32_MAX = 2**31 - 1
 PACKAGE_EXCLUDED_NAMES = frozenset(
@@ -321,6 +322,39 @@ def _validate_entry_url_for_build(entry_url: str, is_debug_enabled: bool) -> Non
         raise RuntimeError("Release 构建的 HOTUPDATE_ENTRY_URL 必须使用 HTTPS")
 
 
+def _read_fallback_entry_urls() -> tuple[str, ...]:
+    """读取打包器注入的换行分隔备用入口并逐项校验。"""
+    raw_value = os.environ.get(HOTUPDATE_FALLBACK_ENTRY_URLS_ENV, "").strip()
+    if not raw_value:
+        return ()
+    result: list[str] = []
+    for line in raw_value.splitlines():
+        value = line.strip()
+        if not value:
+            continue
+        try:
+            result.append(validate_entry_url(value))
+        except ValueError as error:
+            raise RuntimeError(f"HOTUPDATE_FALLBACK_ENTRY_URLS 非法: {error}") from error
+    return tuple(result)
+
+
+def _select_entry_urls_for_build(
+    entry_url: str, fallback_entry_urls: tuple[str, ...], is_debug_enabled: bool
+) -> tuple[str, ...]:
+    """Debug 保留本地优先列表，Release 只保留 HTTPS 候选且至少保留一个。"""
+    candidates: list[str] = []
+    for value in (entry_url, *fallback_entry_urls):
+        if not is_debug_enabled and urlsplit(value).scheme.lower() != "https":
+            continue
+        _validate_entry_url_for_build(value, is_debug_enabled)
+        if value not in candidates:
+            candidates.append(value)
+    if not candidates:
+        raise RuntimeError("Release 构建的 HOTUPDATE_ENTRY_URL 必须使用 HTTPS")
+    return tuple(candidates)
+
+
 def _clear_directory(directory: Path) -> None:
     """清空打包生成的 StreamingAssets，避免旧提交资源进入内部清单。"""
     if not directory.is_dir():
@@ -445,6 +479,7 @@ def _write_hotupdate_runtime_inputs(
     package_version: int,
     entry_url: str,
     allow_empty_baseline_for_debug: bool,
+    fallback_entry_urls: tuple[str, ...] = (),
 ) -> None:
     """把热更运行配置和最终包内清单写入 iOS StreamingAssets。"""
     effective_version = 0 if allow_empty_baseline_for_debug else package_version
@@ -452,6 +487,7 @@ def _write_hotupdate_runtime_inputs(
         root / STREAMING_RELATIVE,
         effective_version,
         entry_url,
+        fallback_entry_urls=fallback_entry_urls,
         allow_empty_baseline_for_debug=allow_empty_baseline_for_debug,
     )
     print(
@@ -962,15 +998,19 @@ def main() -> int:
         xcode_max_versions = _read_positive_int_env(
             "IOS_XCODE_MAX_VERSIONS", IOSPackageDefaults.XCODE_MAX_VERSIONS
         )
-        resource_commit, resource_version, entry_url = _read_package_hotupdate_inputs(
+        resource_commit, resource_version, primary_entry_url = _read_package_hotupdate_inputs(
             is_debug_enabled, allow_empty_baseline_for_debug
         )
-        _validate_entry_url_for_build(entry_url, is_debug_enabled)
+        entry_urls = _select_entry_urls_for_build(
+            primary_entry_url, _read_fallback_entry_urls(), is_debug_enabled
+        )
+        entry_url = entry_urls[0]
+        runtime_fallback_entry_urls = entry_urls[1:]
         print(
-            "[run_package_ios] 固定资源提交={0}，资源版本={1}，入口={2}，空基线测试={3}".format(
+            "[run_package_ios] 固定资源提交={0}，资源版本={1}，入口候选={2}，空基线测试={3}".format(
                 resource_commit,
                 resource_version,
-                entry_url,
+                " -> ".join(entry_urls),
                 allow_empty_baseline_for_debug,
             ),
             flush=True,
@@ -988,6 +1028,7 @@ def main() -> int:
             resource_version,
             entry_url,
             allow_empty_baseline_for_debug,
+            runtime_fallback_entry_urls,
         )
 
         out_dir.mkdir(parents=True, exist_ok=True)

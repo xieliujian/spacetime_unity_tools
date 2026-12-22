@@ -8,13 +8,14 @@
 2. [资源构建与增量发布](01_资源构建与增量发布.md)
 3. [本地补丁服务器同步](02_本地补丁服务器同步.md)
 4. [旧系统迁移边界与验收](03_旧系统迁移边界与验收.md)
+5. [本地多入口与 COS 双写](05_本地多入口与COS双写.md)
 
 ## 当前范围
 
 - Android、iOS 使用同一种移动端发行形态，即 CDN 资源热更包。
 - 客户端资源版本始终来自受配置的资源入口和服务器完整清单。
-- 内网测试阶段由 `localpatchserver` 从配置的 GitHub 仓库同步资源，客户端只访问内网服务地址。
-- 正式环境可以更换发布目标和入口地址，不需要改变客户端清单协议。
+- Upload 先写本机 Git CDN 仓库，成功后把同一版本镜像到腾讯云 COS；不再向 GitHub 资源仓库发布。
+- 客户端按“家里本地、公司本地、COS”顺序探测入口，第一个成功解析的入口决定本次版本来源。
 - Windows 只构建或拉取本地 `BuildRes`，不进入热更发布链路。
 - 本阶段只处理资源，包含 AssetBundle、配表、纹理、音频、视频、Shader 和加载依赖库。
 - 首版不启用 VFS Redirect，AssetBundle 保持构建后的独立文件，依赖数据库不改写 Redirect 行。
@@ -55,6 +56,7 @@
 - `src/resource_hotupdate/snapshot.py`：BuildRes 扫描、排除、配表与依赖库 zip、增量对象写入、历史行复用和确定性压缩。
 - `src/resource_hotupdate/publisher.py`：历史清单比较、离线增量版本、来源、入口和比较状态写入。
 - `src/resource_hotupdate/git_publish.py`：固定 BuildRes 提交物化、CDN 活动版本校验、版本分配、双仓库提交推送、回读确认、状态修复，以及当前或历史同一 Upload 重试幂等且不回退入口。
+- `src/resource_hotupdate/cos_mirror.py`、`src/integrations/cos.py`：本地 Git 版本到 COS 的幂等镜像、私有来源记录、入口最后切换、失败保护与旧工作副本一次性导入。
 - `src/ports/git_repository.py` 与 `src/integrations/git_repository.py`：Git 分支/提交引用、隔离克隆、固定身份提交、非强制推送、有限超时和远端回读；克隆清除仓库覆盖变量、关闭行尾转换并拒绝会改写字节的 Git 属性。
 - `src/resource_hotupdate/jenkins_upload.py`、`src/resource_hotupdate/jenkins_trigger.py`、`jenkins/run_upload_res.py` 与 `jenkins/auto_upload.py`：Upload 参数解析、来源绑定、Jenkins 描述/控制台摘要、CSRF 触发和移动端资源完成后自动通知。
 - `jenkins/job_setup.py`：新增 Android、iOS 两个关闭并发的 Upload 任务预设，参数和仓库地址来自 Jenkins 参数与 `platforms.toml`。
