@@ -121,19 +121,19 @@ class TencentCosGateway:
         """上传内存对象并回读元数据；禁止覆盖冲突映射为端口异常。"""
         if hashlib.sha256(content).hexdigest() != sha256:
             raise ValueError("上传内容 SHA256 与声明不一致")
-        headers = {
-            "Content-Type": mimetypes.guess_type(key)[0] or "application/octet-stream",
-            "Cache-Control": cache_control,
-            "x-cos-meta-sha256": sha256,
+        request_options: dict[str, object] = {
+            "ContentType": mimetypes.guess_type(key)[0] or "application/octet-stream",
+            "CacheControl": cache_control,
+            "Metadata": {"x-cos-meta-sha256": sha256},
         }
         if forbid_overwrite:
-            headers["x-cos-forbid-overwrite"] = "true"
+            request_options["ForbidOverwrite"] = "true"
         try:
             self._client.put_object(
                 Bucket=self._bucket,
                 Body=content,
                 Key=key,
-                Headers=headers,
+                **request_options,
             )
         except Exception as error:
             status = self._status_code(error)
