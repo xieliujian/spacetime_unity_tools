@@ -38,6 +38,8 @@ def test_layout_uses_platform_version_directory_and_entry() -> None:
         "EXTERNAL_FILE_LIST.TXT.TMP",
         "WritingBin.txt",
         "writingbin.TXT.tmp",
+        "hotupdate_active_version.txt",
+        "HOTUPDATE_ACTIVE_VERSION.TXT.TMP",
         "WritingBin.txt/ui.assetbundle",
         "config/item.HOTUPDATE.INSTALL.TMP",
         "ui/folder.hotupdate.install.tmp/asset.bundle",

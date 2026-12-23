@@ -18,6 +18,8 @@ _RESERVED_ROOT_METADATA_NAMES = frozenset(
         "external_file_list.txt.tmp",
         "writingbin.txt",
         "writingbin.txt.tmp",
+        "hotupdate_active_version.txt",
+        "hotupdate_active_version.txt.tmp",
     }
 )
 _INSTALL_TEMP_SUFFIX = ".hotupdate.install.tmp"
