@@ -201,6 +201,18 @@ PRESETS: dict[str, dict[str, object]] = {
         "artifacts": "BuildRes_wechat/ui/**, log/**",
         "platform": "webgl",
     },
+    "wechat_upload": {
+        "job": "spacetime_template_WeChat_Res_Upload",
+        "description": "微信资源上传：把固定 WebGL 资源提交发布到公网 HTTPS COS 并回读确认。",
+        "string_parameters": (
+            ("RESOURCE_COMMIT", "本次发布的完整 WebGL 资源提交 SHA", ""),
+            ("SOURCE_JOB", "自动上传来源资源任务，手动上传留空", ""),
+            ("SOURCE_BUILD_NO", "自动上传来源构建号，手动上传留空", ""),
+        ),
+        "artifacts": "log/**",
+        "kind": "upload",
+        "platform": "webgl",
+    },
 }
 
 DESCRIPTION_PUBLISHERS = """    <hudson.plugins.descriptionsetter.DescriptionSetterPublisher>
@@ -240,6 +252,7 @@ VIEWS = {
         "spacetime_template_WeChat_Res_Config",
         "spacetime_template_WeChat_Res_Shader",
         "spacetime_template_WeChat_Res_UI",
+        "spacetime_template_WeChat_Res_Upload",
     ),
 }
 

@@ -81,4 +81,10 @@ resource_dir = "BuildRes_wechat"
 audio_source = "client/art/fmod/default/Build/Web"
 # 资源构建器的独立 WebGL 目标
 build_target = "WebGL"
+# 固定资源提交发布成功后写入 COS 的入口任务
+upload_job = "spacetime_template_WeChat_Res_Upload"
+# 复用现有公网 COS 桶，微信资源使用独立 wechat 前缀
+cos_bucket = "spacetime-game-template-res-cdn-1251962014"
+cos_region = "ap-shanghai"
+cos_file_list_base_url = "https://spacetime-game-template-res-cdn-1251962014.cos.ap-shanghai.myqcloud.com/wechat"
 
