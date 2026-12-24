@@ -29,6 +29,12 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 - `Android`：包含 `spacetime_template_Android_Res_Audio`、`spacetime_template_Android_Res_Config`、`spacetime_template_Android_Res_Shader`、`spacetime_template_Android_Res_UI`、`spacetime_template_Android_Res_Upload`、`spacetime_template_Android_Pkg`。
 - `iOS`：包含 `spacetime_template_iOS_Res_Audio`、`spacetime_template_iOS_Res_Config`、`spacetime_template_iOS_Res_Shader`、`spacetime_template_iOS_Res_UI`、`spacetime_template_iOS_Res_Upload`、`spacetime_template_iOS_Pkg`。
 
+## 微信小游戏准备状态
+
+当前 `platforms.toml`、平台视图和任务重建脚本仍只处理 Windows、Android、iOS，不会生成微信小游戏任务。模板工程已从 `com.qq.weixin.minigame` 本地包消费官方转换 SDK，上游固定为 `minigame-tuanjie-transform-sdk` 提交 `71c054b05ccde920898277fe9c8e8c2c5a3b8055`（包版本 `0.1.1`）。
+
+微信小游戏出包前仍需完成 WebGL 资源目标、平台导出入口和真机 PoC。后续 Jenkins 任务应使用独立资源目录和公网 HTTPS CDN，不复用 Android、iOS 的 Upload 任务或内网 `localpatchserver`；自动上传只通过 `miniprogram-ci` 生成预览或上传开发版，体验版设置、提审和正式发布仍由微信公众平台完成。
+
 ## 脚本分工
 
 | 文件 | 作用 |
