@@ -13,6 +13,7 @@ from core.platforms import BuildPlatform
 from ports.cos_storage import CosObjectExistsError, CosObjectHead
 from ports.git_repository import GitBranchRef, GitCheckout
 from resource_hotupdate.cos_mirror import import_git_cdn_checkout, mirror_published_release
+from resource_hotupdate.layout import platform_directory_name
 from resource_hotupdate.protocol import HotUpdateFileList
 from resource_hotupdate.release_metadata import ReleaseMetadata, ReleaseTriggerMode
 
@@ -97,7 +98,8 @@ def _create_cdn_checkout(root: Path, *, platform: BuildPlatform, version: int) -
         subpackage_flag=0,
     )
     manifest = HotUpdateFileList(file_list_no=version, rows=(row,))
-    version_dir = root / platform.value / f"version_{version}"
+    directory_name = platform_directory_name(platform)
+    version_dir = root / directory_name / f"version_{version}"
     (version_dir / "ui").mkdir(parents=True)
     (version_dir / "ui" / "login.assetbundle").write_bytes(content)
     (version_dir / "file_list.txt.zip").write_bytes(_zip_manifest(manifest))
@@ -112,11 +114,11 @@ def _create_cdn_checkout(root: Path, *, platform: BuildPlatform, version: int) -
         upload_build_no=8,
     )
     (version_dir / "release.json").write_bytes(metadata.to_json_bytes())
-    entry_dir = root / "versions" / platform.value
+    entry_dir = root / "versions" / directory_name
     entry_dir.mkdir(parents=True, exist_ok=True)
     entry = {
         "encoding": "utf-8",
-        "file_list_base_url": f"/hotupdate/{platform.value}",
+        "file_list_base_url": f"/hotupdate/{directory_name}",
         "file_list_no": version,
         "schema_version": 1,
     }
@@ -178,6 +180,31 @@ def test_mirror_is_idempotent_for_same_version_and_content(tmp_path: Path) -> No
         "android/version_3/release.json",
     }
     assert all(key not in gateway.get_order for key in second.reused_keys)
+
+
+def test_mirror_wechat_uses_wechat_directory_and_https_prefix(tmp_path: Path) -> None:
+    """WebGL 平台在 COS 中映射到 wechat/，入口最后切换。"""
+    checkout = tmp_path / "cdn"
+    _create_cdn_checkout(checkout, platform=BuildPlatform.WEBGL, version=1)
+    gateway = _MemoryCosGateway()
+    base_url = "https://bucket.cos.ap-shanghai.myqcloud.com/wechat"
+
+    result = mirror_published_release(
+        BuildPlatform.WEBGL,
+        GitBranchRef("file:///tmp/local-cdn.git", "main"),
+        _COMMIT,
+        base_url,
+        gateway=gateway,
+        git_gateway=_GitGateway(checkout, _COMMIT),
+        workspace_root=tmp_path / "work",
+    )
+
+    assert "wechat/version_1/ui/login.assetbundle" in gateway.objects
+    assert "wechat/version_1/file_list.txt.zip" in gateway.objects
+    assert "wechat/version_1/release.json" in gateway.objects
+    assert result.entry_url.endswith("/versions/wechat/entry.json")
+    entry = json.loads(gateway.objects["versions/wechat/entry.json"][0])
+    assert entry["file_list_base_url"] == base_url
 
 
 def test_import_existing_git_checkout_uploads_all_versions_once(tmp_path: Path) -> None:
