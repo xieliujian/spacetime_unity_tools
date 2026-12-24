@@ -73,7 +73,7 @@ build_target = "iOS"
 [webgl]
 # 平台显示名，写在日志和构建描述里
 label = "微信小游戏"
-# WebGL 资源独立仓库；首次运行资源任务前需先在 GitHub 创建该私有仓库
+# WebGL 资源独立仓库；勾选 PUBLISH_RESOURCES 前需先在 GitHub 创建该私有仓库
 resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_wechat.git"
 # 工作区里克隆 WebGL 资源仓库的目录名，不与 Android、iOS、Windows 混用
 resource_dir = "BuildRes_wechat"

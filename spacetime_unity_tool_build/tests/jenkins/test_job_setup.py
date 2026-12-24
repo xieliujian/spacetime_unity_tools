@@ -76,6 +76,10 @@ def test_wechat_resource_job_builds_webgl_resources_on_posix() -> None:
     assert "<hudson.tasks.Shell>" in xml
     assert "export RES_PLATFORM=webgl" in xml
     assert "<name>BUILD_UI</name>" in xml
+    assert "<name>PUBLISH_RESOURCES</name>" in xml
+    publish_start = xml.index("<name>PUBLISH_RESOURCES</name>")
+    publish_end = xml.index("</hudson.model.BooleanParameterDefinition>", publish_start)
+    assert "<defaultValue>false</defaultValue>" in xml[publish_start:publish_end]
     assert "<artifacts>BuildRes_wechat/ui/**, log/**</artifacts>" in xml
     assert JOB_SETUP.ENTRY_SCRIPT in xml
 

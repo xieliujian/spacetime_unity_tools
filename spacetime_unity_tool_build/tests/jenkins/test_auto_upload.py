@@ -280,6 +280,39 @@ def test_run_res_triggers_android_upload_after_successful_push(
     ]
 
 
+def test_run_res_webgl_defaults_to_archive_only_without_publish(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """微信资源未勾选发布时直接输出工作区产物，不访问远端仓库。"""
+    root = tmp_path / "template"
+    tool_entry = tmp_path / "package_res.py"
+    tool_entry.write_text("# tool", encoding="utf-8")
+    settings = {
+        "resource_repo": "https://github.com/example/res_wechat.git",
+        "resource_dir": "BuildRes_wechat",
+    }
+    commands: list[list[str]] = []
+
+    monkeypatch.setattr(RUN_RES, "_find_template_root", lambda _start: root)
+    monkeypatch.setattr(RUN_RES, "TOOL_ENTRY", tool_entry)
+    monkeypatch.setattr(RUN_RES, "resolve_platform_name", lambda: "webgl")
+    monkeypatch.setattr(RUN_RES, "load_platform", lambda _name: settings)
+    monkeypatch.setattr(RUN_RES, "remote_url_for_host", lambda url: url)
+    monkeypatch.setattr(RUN_RES, "_selected_tasks", lambda: [("ui", "UI 打包")])
+    monkeypatch.setattr(RUN_RES, "_run", lambda command, _cwd: commands.append(command))
+    monkeypatch.delenv("PUBLISH_RESOURCES", raising=False)
+
+    assert RUN_RES.main() == 0
+    package_command = commands[-1]
+    assert "--platform" in package_command
+    assert package_command[package_command.index("--platform") + 1] == "webgl"
+    assert str(root.parent / "BuildRes_wechat") in package_command
+    assert "--repo" not in package_command
+    assert "--commit" not in package_command
+    assert "--push" not in package_command
+
+
 def test_run_audio_triggers_ios_upload_after_successful_sync(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
