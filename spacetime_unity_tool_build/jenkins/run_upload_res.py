@@ -37,7 +37,6 @@ from resource_hotupdate.jenkins_upload import (  # noqa: E402
     load_platform_upload_config,
     parse_upload_request,
 )
-from wechat_resources.publisher import publish_wechat_resources  # noqa: E402
 
 
 def _find_template_root(start: Path) -> Path | None:
@@ -74,41 +73,6 @@ def _workspace_root(template_root: Path) -> Path:
     return candidate.resolve()
 
 
-def _run_wechat_upload(template_root: Path, settings: dict[str, str]) -> int:
-    """把固定 WebGL 资源提交发布到 COS，并在全部对象回读后切换入口。"""
-    commit = os.environ.get("RESOURCE_COMMIT", "").strip().lower()
-    source_job = os.environ.get("SOURCE_JOB", "").strip()
-    source_build_no = os.environ.get("SOURCE_BUILD_NO", "").strip()
-    try:
-        if bool(source_job) != bool(source_build_no):
-            raise ValueError("SOURCE_JOB 与 SOURCE_BUILD_NO 必须同时填写或同时留空")
-        resource_repo = remote_url_for_host(settings["resource_repo"])
-        cos_bucket = settings["cos_bucket"].strip()
-        cos_region = settings["cos_region"].strip()
-        cos_base_url = settings["cos_file_list_base_url"].strip()
-        gateway = TencentCosGateway.from_environment(cos_bucket, cos_region)
-        result = publish_wechat_resources(
-            resource_repo,
-            commit,
-            cos_base_url,
-            gateway=gateway,
-            workspace_root=_workspace_root(template_root),
-        )
-    except (KeyError, OSError, PublishError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
-        print(f"[wechat-upload] 微信资源发布失败：{error}", file=sys.stderr)
-        _report("失败：微信资源发布")
-        return 1
-    print(
-        "[upload] platform=webgl "
-        f"resource_commit={result.resource_commit} "
-        f"uploaded={len(result.uploaded_keys)} reused={len(result.reused_keys)} "
-        f"entry={result.entry_url}",
-        flush=True,
-    )
-    _report("成功：微信资源 " + result.resource_commit[:12])
-    return 0
-
-
 def main() -> int:
     """解析 Jenkins 环境并执行一次 Android 或 iOS 资源发布。"""
     template_root = _find_template_root(MODULE_DIR)
@@ -123,8 +87,6 @@ def main() -> int:
         print(f"[run_upload_res] 平台配置里没有 {platform_name}", file=sys.stderr)
         _report("失败：平台配置缺少 " + (platform_name or "RES_PLATFORM"))
         return 1
-    if platform_name == "webgl":
-        return _run_wechat_upload(template_root, dict(platform_settings))
     try:
         settings = dict(platform_settings)
         for field_name in ("resource_repo", "cdn_repo", "publish_state_repo"):

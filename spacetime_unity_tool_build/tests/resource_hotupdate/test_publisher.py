@@ -176,3 +176,55 @@ def test_first_offline_publish_reports_all_files_as_added(tmp_path: Path) -> Non
     assert result.changes.unchanged == ()
     assert result.changes.removed == ()
     assert (cdn_root / "ios/version_1/ui/login.assetbundle").is_file()
+
+
+def test_wechat_offline_publish_only_writes_changes_and_reuses_history(tmp_path: Path) -> None:
+    """微信使用 wechat 目录和完整清单引用，但新版本只写变化对象。"""
+    source = tmp_path / "build-res"
+    cdn_root = tmp_path / "cdn"
+    state_root = tmp_path / "state"
+    _write(source / "config/item.txt", b"v1")
+    _write(source / "ui/main", b"same")
+
+    def metadata(version: int) -> ReleaseMetadata:
+        return ReleaseMetadata(
+            platform=BuildPlatform.WEBGL,
+            file_list_no=version,
+            trigger_mode=ReleaseTriggerMode.MANUAL,
+            source_job=None,
+            source_build_no=None,
+            buildres_commit="d" * 40,
+            upload_job="spacetime_template_WeChat_Res_Upload",
+            upload_build_no=version,
+        )
+
+    first = publish_offline(
+        OfflinePublishRequest(
+            metadata=metadata(1),
+            source_dir=source,
+            cdn_root=cdn_root,
+            state_root=state_root,
+            previous_file_list=None,
+        )
+    )
+    _write(source / "config/item.txt", b"v2")
+    second = publish_offline(
+        OfflinePublishRequest(
+            metadata=metadata(2),
+            source_dir=source,
+            cdn_root=cdn_root,
+            state_root=state_root,
+            previous_file_list=first.snapshot.manifest,
+        )
+    )
+
+    assert (cdn_root / "wechat/version_2/config/item.txt.zip").is_file()
+    assert not (cdn_root / "wechat/version_2/ui/main").exists()
+    rows = {row.file_name: row for row in second.snapshot.manifest.rows}
+    assert rows["ui/main"].file_version == 1
+    assert rows["ui/main"].file_url == "version_1/ui/main"
+    assert (state_root / "wechat/server_file_list.txt").read_bytes() == (
+        second.snapshot.manifest.to_bytes()
+    )
+    entry = json.loads((cdn_root / "versions/wechat/entry.json").read_text("utf-8"))
+    assert entry["file_list_base_url"] == "/hotupdate/wechat"

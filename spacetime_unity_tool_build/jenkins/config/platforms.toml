@@ -81,9 +81,15 @@ resource_dir = "BuildRes_wechat"
 audio_source = "client/art/fmod/default/Build/Web"
 # 资源构建器的独立 WebGL 目标
 build_target = "WebGL"
-# 固定资源提交发布成功后写入 COS 的入口任务
+# 私有 GitHub CDN 仓库，微信资源使用独立 wechat 目录和版本序列
+cdn_repo = "https://github.com/xieliujian/spacetime_game_template_res_cdn.git"
+# 派生比较状态仓库，微信资源写入 wechat/server_file_list.txt
+publish_state_repo = "https://github.com/xieliujian/spacetime_game_template_res_publish_state.git"
+# 发布仓库分支
+hotupdate_branch = "main"
+# Jenkins Upload 任务名，可手动按固定资源提交发布
 upload_job = "spacetime_template_WeChat_Res_Upload"
-# 复用现有公网 COS 桶，微信资源使用独立 wechat 前缀
+# 复用现有 COS 桶，微信资源使用独立 wechat 前缀
 cos_bucket = "spacetime-game-template-res-cdn-1251962014"
 cos_region = "ap-shanghai"
 cos_file_list_base_url = "https://spacetime-game-template-res-cdn-1251962014.cos.ap-shanghai.myqcloud.com/wechat"

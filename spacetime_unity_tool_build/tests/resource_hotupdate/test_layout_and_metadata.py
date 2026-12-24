@@ -24,6 +24,8 @@ def test_layout_uses_platform_version_directory_and_entry() -> None:
     assert manifest_path(BuildPlatform.IOS, 3) == "ios/version_3/file_list.txt.zip"
     assert metadata_path(BuildPlatform.ANDROID, 12) == "android/version_12/release.json"
     assert entry_path(BuildPlatform.IOS) == "versions/ios/entry.json"
+    assert version_directory_path(BuildPlatform.WEBGL, 5) == "wechat/version_5"
+    assert entry_path(BuildPlatform.WEBGL) == "versions/wechat/entry.json"
     assert object_url(BuildPlatform.ANDROID, 12, "ui/空 格.assetbundle") == (
         "version_12/ui/%E7%A9%BA%20%E6%A0%BC.assetbundle"
     )

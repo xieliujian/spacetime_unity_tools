@@ -19,6 +19,7 @@ from release.version_layout import build_version_entry
 from resource_hotupdate.layout import (
     entry_path,
     metadata_path,
+    platform_directory_name,
     version_directory_path,
 )
 from resource_hotupdate.protocol import HotUpdateFileList
@@ -157,8 +158,12 @@ def _validate_request(request: OfflinePublishRequest) -> None:
         raise TypeError("request 必须是 OfflinePublishRequest")
     if not isinstance(request.metadata, ReleaseMetadata):
         raise TypeError("metadata 必须是 ReleaseMetadata")
-    if request.metadata.platform not in (BuildPlatform.ANDROID, BuildPlatform.IOS):
-        raise ValueError("资源热更新只支持 Android、iOS")
+    if request.metadata.platform not in (
+        BuildPlatform.ANDROID,
+        BuildPlatform.IOS,
+        BuildPlatform.WEBGL,
+    ):
+        raise ValueError("资源发布只支持 Android、iOS、WebGL")
     if not isinstance(request.source_dir, Path) or not request.source_dir.is_absolute():
         raise ValueError("source_dir 必须是绝对 Path")
     if not isinstance(request.cdn_root, Path) or not request.cdn_root.is_absolute():
@@ -214,13 +219,14 @@ def publish_offline(request: OfflinePublishRequest) -> OfflinePublishResult:
         raise ValueError("发布元数据布局不一致")
 
     entry_relative = entry_path(metadata.platform)
-    entry_base_url = f"/hotupdate/{metadata.platform.value}"
+    platform_directory = platform_directory_name(metadata.platform)
+    entry_base_url = f"/hotupdate/{platform_directory}"
     version_entry = build_version_entry(
         entry_relative,
         entry_base_url,
         metadata.file_list_no,
     )
-    state_relative = f"{metadata.platform.value}/server_file_list.txt"
+    state_relative = f"{platform_directory}/server_file_list.txt"
     state_manifest_path = request.state_root / state_relative
     entry_file_path = request.cdn_root / entry_relative
     entry_written = False

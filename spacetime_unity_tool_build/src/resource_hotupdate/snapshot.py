@@ -23,6 +23,7 @@ from core.platforms import BuildPlatform
 from resource_hotupdate.layout import (
     _validate_relative_path,
     object_url,
+    platform_directory_name,
     version_directory_name,
     version_directory_path,
 )
@@ -309,7 +310,7 @@ def _validate_reused_object(
     约束与副作用：
         只读历史版本对象；历史对象缺失时禁止生成引用它的新清单。
     """
-    relative_version = f"{platform.value}/{version_directory_name(row.file_version)}"
+    relative_version = f"{platform_directory_name(platform)}/{version_directory_name(row.file_version)}"
     object_path = cdn_root / relative_version / transfer_path
     if object_path.is_symlink() or not object_path.is_file():
         raise ValueError(f"历史对象不存在或不是普通文件: {row.file_url}")

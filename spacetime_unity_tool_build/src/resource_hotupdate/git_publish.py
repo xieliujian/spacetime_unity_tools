@@ -32,6 +32,7 @@ from resource_hotupdate.layout import (
     entry_path,
     manifest_path,
     object_url,
+    platform_directory_name,
     version_directory_path,
 )
 from resource_hotupdate.protocol import HotUpdateFileList
@@ -43,14 +44,18 @@ from resource_hotupdate.publisher import (
 )
 from resource_hotupdate.release_metadata import ReleaseMetadata, ReleaseTriggerMode
 
-_ALLOWED_PLATFORMS = (BuildPlatform.ANDROID, BuildPlatform.IOS)
+_ALLOWED_PLATFORMS = (BuildPlatform.ANDROID, BuildPlatform.IOS, BuildPlatform.WEBGL)
 _INT32_MAX = 2**31 - 1
 _GIT_COMMIT_PATTERN = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 _VERSION_DIRECTORY_PATTERN = re.compile(r"^version_([1-9][0-9]*)$")
 _ENTRY_KEYS = frozenset({"encoding", "file_list_base_url", "file_list_no", "schema_version"})
 _MAX_MANIFEST_BYTES = 64 * 1024 * 1024
 _COPY_BUFFER_SIZE = 1024 * 1024
-_PLATFORM_LABELS = {BuildPlatform.ANDROID: "Android", BuildPlatform.IOS: "iOS"}
+_PLATFORM_LABELS = {
+    BuildPlatform.ANDROID: "Android",
+    BuildPlatform.IOS: "iOS",
+    BuildPlatform.WEBGL: "微信小游戏",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +89,7 @@ class GitPublishRequest:
     def __post_init__(self) -> None:
         """在接触任何仓库前校验平台、引用、路径和来源字段。"""
         if self.platform not in _ALLOWED_PLATFORMS:
-            raise ValueError("资源热更新只支持 Android、iOS")
+            raise ValueError("资源发布只支持 Android、iOS、WebGL")
         if not isinstance(self.buildres, GitCommitRef):
             raise TypeError("buildres 必须是 GitCommitRef")
         if not isinstance(self.cdn, GitBranchRef) or not isinstance(self.state, GitBranchRef):
@@ -343,7 +348,7 @@ def _read_entry_file(path: Path, platform: BuildPlatform) -> int:
     schema_version = raw["schema_version"]
     base_url = raw["file_list_base_url"]
     file_list_no_value = raw["file_list_no"]
-    expected_base_url = f"/hotupdate/{platform.value}"
+    expected_base_url = f"/hotupdate/{platform_directory_name(platform)}"
     has_valid_encoding = isinstance(encoding, str) and encoding == "utf-8"
     has_valid_schema = (
         isinstance(schema_version, int)
@@ -610,11 +615,12 @@ def _existing_version_numbers(cdn_root: Path, platform: BuildPlatform) -> tuple[
     约束与副作用：
         只读平台目录条目，不读取版本对象内容。
     """
-    platform_root = _validate_safe_repository_path(cdn_root, platform.value)
+    platform_directory = platform_directory_name(platform)
+    platform_root = _validate_safe_repository_path(cdn_root, platform_directory)
     if not platform_root.exists():
         return ()
     if not platform_root.is_dir():
-        raise PublishError(f"CDN 平台路径不是目录: {platform.value}")
+        raise PublishError(f"CDN 平台路径不是目录: {platform_directory}")
     versions: list[int] = []
     for child in platform_root.iterdir():
         if not child.name.startswith("version_"):
@@ -855,7 +861,7 @@ def _sync_state_manifest(
         只修改状态仓库 ``{platform}/server_file_list.txt``；远端冲突时普通推送失败，
         不覆盖其他平台或并发提交。
     """
-    state_relative_path = f"{metadata.platform.value}/server_file_list.txt"
+    state_relative_path = f"{platform_directory_name(metadata.platform)}/server_file_list.txt"
     expected_bytes = manifest.to_bytes()
     current_pending = pending_result
     try:
@@ -1188,7 +1194,7 @@ def publish_git_release(
         )
         version_relative = version_directory_path(request.platform, file_list_no)
         entry_relative = entry_path(request.platform)
-        state_relative_path = f"{request.platform.value}/server_file_list.txt"
+        state_relative_path = f"{platform_directory_name(request.platform)}/server_file_list.txt"
         _validate_safe_repository_path(cdn_checkout.root, version_relative)
         _validate_safe_repository_path(cdn_checkout.root, entry_relative)
         _validate_safe_repository_path(state_checkout.root, state_relative_path)

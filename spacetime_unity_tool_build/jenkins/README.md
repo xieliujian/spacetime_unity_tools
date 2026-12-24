@@ -32,11 +32,9 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 
 ## 微信小游戏准备状态
 
-微信小游戏已具备独立的 Config、Shader、UI 三个 WebGL 资源任务，配置位于 `platforms.toml` 的 `[webgl]` 节，产物写入 `BuildRes_wechat` 并提交到 `spacetime_game_template_res_wechat`；首次部署资源任务前需要先创建该私有 GitHub 仓库。模板工程已从 `com.qq.weixin.minigame` 本地包消费官方转换 SDK，上游固定为 `minigame-tuanjie-transform-sdk` 提交 `71c054b05ccde920898277fe9c8e8c2c5a3b8055`（包版本 `0.1.1`）。
+微信小游戏已具备独立的 Config、Shader、UI 三个 WebGL 资源任务和 Upload 任务，配置位于 `platforms.toml` 的 `[webgl]` 节，产物写入 `BuildRes_wechat` 并提交到 `spacetime_game_template_res_wechat`。模板工程已从 `com.qq.weixin.minigame` 本地包消费官方转换 SDK，上游固定为 `minigame-tuanjie-transform-sdk` 提交 `71c054b05ccde920898277fe9c8e8c2c5a3b8055`（包版本 `0.1.1`）。
 
-微信小游戏出包前仍需完成正式平台导出入口、资源运行时接入和真机验收。后续发布任务应使用独立资源目录和公网 HTTPS CDN，不复用 Android、iOS 的 Upload 任务或内网 `localpatchserver`；自动上传只通过 `miniprogram-ci` 生成预览或上传开发版，体验版设置、提审和正式发布仍由微信公众平台完成。
-
-微信资源 Upload 输入固定的完整 `RESOURCE_COMMIT`，从 `spacetime_game_template_res_wechat` 检出该提交，把全部资源上传到 COS `wechat/resources/<commit>/`；全部对象回读一致后，最后切换 `wechat/entry.json`。旧提交目录保持不可变，入口 JSON 记录 `resource_commit` 与 `resource_base_url`，供 WebGL 运行时后续读取。
+微信资源 Upload 复用现有 Git CDN、发布状态和 COS 差异发布编排：资源版本目录、比较状态、入口和 COS 前缀统一使用 `wechat/`，新版本只保存新增或变化对象，未变化资源引用历史版本。该任务独立于 Android/iOS 的 Upload 任务和版本序列，不发布到内网 `localpatchserver`。代码开发版上传仍由单独的 `miniprogram-ci` 任务负责，体验版设置、提审和正式发布仍由微信公众平台完成。
 
 ## 脚本分工
 

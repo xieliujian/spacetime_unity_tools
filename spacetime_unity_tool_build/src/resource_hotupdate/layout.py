@@ -1,7 +1,7 @@
 """资源热更新 CDN 仓库内的确定性逻辑路径。
 
-所有函数只处理 POSIX 相对逻辑路径，不访问文件系统。当前只允许 Android、iOS，
-每个成功发布使用 ``{platform}/version_{FileListNo}`` 增量对象版本目录。
+所有函数只处理 POSIX 相对逻辑路径，不访问文件系统。允许 Android、iOS 与
+WebGL 微信资源，每个成功发布使用 ``{platform}/version_{FileListNo}`` 增量对象版本目录。
 """
 
 from __future__ import annotations
@@ -10,7 +10,12 @@ from urllib.parse import quote
 
 from core.platforms import BuildPlatform
 
-_ALLOWED_PLATFORMS = (BuildPlatform.ANDROID, BuildPlatform.IOS)
+_PLATFORM_DIRECTORIES = {
+    BuildPlatform.ANDROID: "android",
+    BuildPlatform.IOS: "ios",
+    BuildPlatform.WEBGL: "wechat",
+}
+_ALLOWED_PLATFORMS = tuple(_PLATFORM_DIRECTORIES)
 _INT32_MAX = 2**31 - 1
 _RESERVED_ROOT_METADATA_NAMES = frozenset(
     {
@@ -32,7 +37,7 @@ def _platform_name(platform: BuildPlatform) -> str:
         platform: 共享平台枚举。
 
     返回：
-        ``android`` 或 ``ios``。
+        ``android``、``ios`` 或 ``wechat``。
 
     异常：
         传入 Windows 或其他不支持平台时抛出 ``ValueError``。
@@ -41,8 +46,13 @@ def _platform_name(platform: BuildPlatform) -> str:
         纯函数，不执行 I/O。
     """
     if platform not in _ALLOWED_PLATFORMS:
-        raise ValueError(f"资源热更新不支持平台: {platform!r}")
-    return platform.value
+        raise ValueError(f"资源发布不支持平台: {platform!r}")
+    return _PLATFORM_DIRECTORIES[platform]
+
+
+def platform_directory_name(platform: BuildPlatform) -> str:
+    """返回 CDN、发布状态和 COS 共用的平台目录名。"""
+    return _platform_name(platform)
 
 
 def _positive_file_list_no(file_list_no: int) -> int:

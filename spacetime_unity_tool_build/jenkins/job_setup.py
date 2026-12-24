@@ -203,8 +203,9 @@ PRESETS: dict[str, dict[str, object]] = {
     },
     "wechat_upload": {
         "job": "spacetime_template_WeChat_Res_Upload",
-        "description": "微信资源上传：把固定 WebGL 资源提交发布到公网 HTTPS COS 并回读确认。",
+        "description": "微信资源上传：按固定 WebGL 资源提交生成差异版本，发布到 Git CDN 与公网 COS。",
         "string_parameters": (
+            ("PLATFORM", "发布平台，必须是 webgl", "webgl"),
             ("RESOURCE_COMMIT", "本次发布的完整 WebGL 资源提交 SHA", ""),
             ("SOURCE_JOB", "自动上传来源资源任务，手动上传留空", ""),
             ("SOURCE_BUILD_NO", "自动上传来源构建号，手动上传留空", ""),

@@ -17,8 +17,16 @@ from ports.git_repository import GitBranchRef, GitCommitRef
 from resource_hotupdate.git_publish import GitPublishResult, GitPublishRequest
 from resource_hotupdate.release_metadata import ReleaseMetadata, ReleaseTriggerMode
 
-_ALLOWED_PLATFORM_NAMES = {"android": BuildPlatform.ANDROID, "ios": BuildPlatform.IOS}
-_PLATFORM_LABELS = {BuildPlatform.ANDROID: "Android", BuildPlatform.IOS: "iOS"}
+_ALLOWED_PLATFORM_NAMES = {
+    "android": BuildPlatform.ANDROID,
+    "ios": BuildPlatform.IOS,
+    "webgl": BuildPlatform.WEBGL,
+}
+_PLATFORM_LABELS = {
+    BuildPlatform.ANDROID: "Android",
+    BuildPlatform.IOS: "iOS",
+    BuildPlatform.WEBGL: "微信小游戏",
+}
 _INT32_MAX = 2**31 - 1
 _REQUIRED_CONFIG_FIELDS = (
     "resource_repo",
@@ -42,8 +50,8 @@ class PlatformUploadConfig:
 
     def __post_init__(self) -> None:
         """校验平台与配置文本非空。"""
-        if self.platform not in (BuildPlatform.ANDROID, BuildPlatform.IOS):
-            raise ValueError("Upload 配置只支持 Android、iOS")
+        if self.platform not in _ALLOWED_PLATFORM_NAMES.values():
+            raise ValueError("Upload 配置只支持 Android、iOS、WebGL")
         fields = (
             ("buildres_repo", self.buildres_repo),
             ("cdn_repo", self.cdn_repo),
@@ -235,7 +243,7 @@ def _format_history_source(
     """
     if source_job is None or source_build_no is None:
         return "手工上传"
-    for platform_label in ("Android", "iOS"):
+    for platform_label in ("Android", "iOS", "WeChat"):
         prefix = f"spacetime_template_{platform_label}_Res_"
         if source_job.startswith(prefix):
             return f"{source_job[len(prefix):]}#{source_build_no}"

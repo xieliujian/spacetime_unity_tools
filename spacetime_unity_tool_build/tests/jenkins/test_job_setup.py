@@ -53,7 +53,7 @@ def test_android_and_ios_presets_and_views_are_complete() -> None:
 
 
 def test_wechat_resource_jobs_use_webgl_target_without_audio() -> None:
-    """微信提供三个 WebGL 资源任务和独立 COS Upload，不包含音频任务。"""
+    """微信提供三个 WebGL 资源任务和差异 Upload，不包含音频任务。"""
     wechat_jobs = [
         JOB_SETUP.PRESETS[name]["job"] for name in JOB_SETUP.select_presets("webgl")
     ]
@@ -303,6 +303,10 @@ def test_platform_toml_contains_independent_webgl_resource_settings() -> None:
     assert webgl["build_target"] == "WebGL"
     assert webgl["upload_job"] == "spacetime_template_WeChat_Res_Upload"
     assert webgl["cos_file_list_base_url"].endswith("/wechat")
+    assert webgl["cdn_repo"].endswith("spacetime_game_template_res_cdn.git")
+    assert webgl["publish_state_repo"].endswith(
+        "spacetime_game_template_res_publish_state.git"
+    )
 
 
 def test_platform_toml_contains_mobile_hotupdate_repository_settings() -> None:

@@ -18,7 +18,7 @@ from core.platforms import BuildPlatform
 
 from resource_hotupdate.layout import version_directory_name
 
-_ALLOWED_PLATFORMS = (BuildPlatform.ANDROID, BuildPlatform.IOS)
+_ALLOWED_PLATFORMS = (BuildPlatform.ANDROID, BuildPlatform.IOS, BuildPlatform.WEBGL)
 _INT32_MAX = 2**31 - 1
 _GIT_COMMIT_PATTERN = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 _RELEASE_KEYS = {

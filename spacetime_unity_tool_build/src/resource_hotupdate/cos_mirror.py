@@ -25,11 +25,15 @@ from ports.cos_storage import CosObjectExistsError, CosObjectGateway, CosObjectH
 from ports.git_repository import GitBranchRef, GitRepositoryGateway
 from release.version_layout import build_version_entry
 
-from resource_hotupdate.layout import entry_path, version_directory_path
+from resource_hotupdate.layout import (
+    entry_path,
+    platform_directory_name,
+    version_directory_path,
+)
 from resource_hotupdate.protocol import HotUpdateFileList
 from resource_hotupdate.release_metadata import ReleaseMetadata
 
-_PLATFORMS = (BuildPlatform.ANDROID, BuildPlatform.IOS)
+_PLATFORMS = (BuildPlatform.ANDROID, BuildPlatform.IOS, BuildPlatform.WEBGL)
 _VERSION_DIRECTORY_PATTERN = re.compile(r"^version_([1-9][0-9]*)$")
 _PUBLIC_CACHE_CONTROL = "public, max-age=31536000, immutable"
 _ENTRY_CACHE_CONTROL = "no-cache, no-store, must-revalidate"
@@ -136,7 +140,8 @@ def _entry_url(platform: BuildPlatform, base_url: str) -> str:
     parsed = urlsplit(base_url)
     path = parsed.path.rstrip("/")
     parent = path.rsplit("/", 1)[0] if "/" in path else ""
-    return f"{parsed.scheme}://{parsed.netloc}{parent}/versions/{platform.value}/entry.json"
+    directory_name = platform_directory_name(platform)
+    return f"{parsed.scheme}://{parsed.netloc}{parent}/versions/{directory_name}/entry.json"
 
 
 def _metadata_key(platform: BuildPlatform, version: int) -> str:
@@ -202,7 +207,8 @@ def _upload_version_directory(
 ) -> ReleaseMetadata:
     """把一个已由本地发布器校验的版本目录映射到公开对象和私有记录。"""
     if version_dir.is_symlink() or not version_dir.is_dir():
-        raise PublishError(f"本地 CDN 版本目录不存在: {platform.value}/version_{version}")
+        directory_name = platform_directory_name(platform)
+        raise PublishError(f"本地 CDN 版本目录不存在: {directory_name}/version_{version}")
     release_path = version_dir / "release.json"
     manifest_file = version_dir / "file_list.txt.zip"
     if not release_path.is_file() or not manifest_file.is_file():
@@ -292,7 +298,7 @@ def mirror_published_release(
 ) -> CosMirrorResult:
     """把本地 Git CDN 当前活动版本镜像到 COS，供运行时候选下载。"""
     if platform not in _PLATFORMS:
-        raise ValueError("COS 镜像只支持 Android、iOS")
+        raise ValueError("COS 镜像只支持 Android、iOS、WebGL")
     base_url = _validate_base_url(file_list_base_url)
     workspace_root.mkdir(parents=True, exist_ok=True)
     entry_key = entry_path(platform)
@@ -362,7 +368,7 @@ def import_git_cdn_checkout(
             if not entry_file.is_file():
                 continue
             active_version, _ = _parse_entry(entry_file.read_bytes(), allow_local_path=True)
-            platform_root = source_root / platform.value
+            platform_root = source_root / platform_directory_name(platform)
             versions = sorted(
                 int(match.group(1))
                 for path in platform_root.iterdir()
