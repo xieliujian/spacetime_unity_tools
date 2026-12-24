@@ -42,7 +42,6 @@ TASKS = (
 TABLE_INPUT = "design/table"
 GAME_PROJECT = "client/project"
 UI_PROJECT = "client/art/ui"
-TRUE_VALUES = ("1", "true", "yes", "on")
 
 
 def _find_template_root(start: Path) -> Path | None:
@@ -95,11 +94,6 @@ def main() -> int:
 
     resource_repo = remote_url_for_host(platform_settings["resource_repo"])
     repo_subdir = platform_settings["resource_dir"]
-    publish_value = os.environ.get("PUBLISH_RESOURCES", "").strip().lower()
-    should_publish = platform != "webgl" or publish_value in TRUE_VALUES
-    if should_publish and not resource_repo:
-        _report("失败：资源发布仓库未配置")
-        return 1
     selected = _selected_tasks()
     if not selected:
         _report("失败：未勾选 BUILD_CONFIG、BUILD_SHADER 或 BUILD_UI")
@@ -132,20 +126,13 @@ def main() -> int:
             UI_PROJECT,
             "--platform",
             platform,
+            "--repo",
+            resource_repo,
+            "--repo-dir",
+            str(root.parent / repo_subdir),
+            "--commit",
+            "--push",
         ]
-        if should_publish:
-            command.extend(
-                [
-                    "--repo",
-                    resource_repo,
-                    "--repo-dir",
-                    str(root.parent / repo_subdir),
-                    "--commit",
-                    "--push",
-                ]
-            )
-        else:
-            command.extend(["--output", str(root.parent / repo_subdir)])
         _run(command, root)
         upload_handle = None
         is_mobile_platform = platform in ("android", "ios")

@@ -71,7 +71,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--repo", default="", help="资源仓库地址")
     parser.add_argument("--repo-dir", default="BuildRes", help="资源仓库工作目录")
-    parser.add_argument("--output", default="", help="不提交资源仓库时的输出根目录")
     parser.add_argument("--branch", default="main", help="资源仓库分支")
     parser.add_argument("--commit", action="store_true", help="提交资源仓库")
     parser.add_argument("--push", action="store_true", help="推送资源仓库")
@@ -96,9 +95,6 @@ def main(argv: list[str] | None = None) -> int:
     shared: list[str] = ["--branch", args.branch]
     if args.repo:
         shared.extend(["--repo", args.repo, "--repo-dir", args.repo_dir])
-    elif not args.output:
-        print("[package_res] 必须提供 --repo 或 --output", file=sys.stderr)
-        return 1
     if args.commit:
         shared.append("--commit")
     if args.push:
@@ -107,19 +103,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if should_build_config:
             print("[package_res] stage=config")
-            config_output: list[str] = []
-            if not args.repo:
-                config_output.extend(["--output", str(Path(args.output) / "config")])
             _run(
                 TOOL_DIR / "package_config.py",
-                [
-                    "--input",
-                    args.input,
-                    "--platform",
-                    args.platform,
-                    *config_output,
-                    *shared,
-                ],
+                ["--input", args.input, "--platform", args.platform, *shared],
             )
 
         if should_build_shader:
@@ -133,27 +119,15 @@ def main(argv: list[str] | None = None) -> int:
                 args.shader_container_root,
                 *shared,
             ]
-            if not args.repo:
-                shader_args.extend(["--output", args.output])
             if _should_clear_shader_cache(args.clear_cache):
                 shader_args.append("--clear-cache")
             _run(TOOL_DIR / "package_shader.py", shader_args)
 
         if should_build_ui:
             print("[package_res] stage=ui")
-            ui_output: list[str] = []
-            if not args.repo:
-                ui_output.extend(["--output", args.output])
             _run(
                 TOOL_DIR / "package_ui.py",
-                [
-                    "--project",
-                    args.ui_project,
-                    "--platform",
-                    args.platform,
-                    *ui_output,
-                    *shared,
-                ],
+                ["--project", args.ui_project, "--platform", args.platform, *shared],
             )
     except subprocess.CalledProcessError as error:
         print(f"[package_res] 子任务失败：{error}", file=sys.stderr)

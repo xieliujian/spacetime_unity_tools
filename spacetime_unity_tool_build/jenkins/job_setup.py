@@ -184,9 +184,6 @@ PRESETS: dict[str, dict[str, object]] = {
         "job": "spacetime_template_WeChat_Res_Config",
         "description": "微信小游戏配置打包：按 WebGL 目标打配表并提交独立微信资源仓库。",
         "parameter": ("BUILD_CONFIG", "打包配表"),
-        "boolean_parameters": (
-            ("PUBLISH_RESOURCES", "推送微信资源仓库；关闭时只构建并归档", False),
-        ),
         "artifacts": "BuildRes_wechat/config/**",
         "platform": "webgl",
     },
@@ -194,9 +191,6 @@ PRESETS: dict[str, dict[str, object]] = {
         "job": "spacetime_template_WeChat_Res_Shader",
         "description": "微信小游戏 Shader 打包：按 WebGL 目标编译 Shader 变体并提交独立微信资源仓库。",
         "parameter": ("BUILD_SHADER", "打包 Shader"),
-        "boolean_parameters": (
-            ("PUBLISH_RESOURCES", "推送微信资源仓库；关闭时只构建并归档", False),
-        ),
         "artifacts": "BuildRes_wechat/depend/**, BuildRes_wechat/*.txt, log/**",
         "platform": "webgl",
     },
@@ -204,9 +198,6 @@ PRESETS: dict[str, dict[str, object]] = {
         "job": "spacetime_template_WeChat_Res_UI",
         "description": "微信小游戏 UI 打包：按 WebGL 目标打 UI Bundle 并提交独立微信资源仓库。",
         "parameter": ("BUILD_UI", "打包 UI"),
-        "boolean_parameters": (
-            ("PUBLISH_RESOURCES", "推送微信资源仓库；关闭时只构建并归档", False),
-        ),
         "artifacts": "BuildRes_wechat/ui/**, log/**",
         "platform": "webgl",
     },
