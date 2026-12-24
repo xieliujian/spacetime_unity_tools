@@ -1,4 +1,4 @@
-"""验证 Android 与 iOS Jenkins 任务预设、视图和跨平台构建命令生成。"""
+"""验证 Jenkins 平台任务预设、视图和跨平台构建命令生成。"""
 
 from __future__ import annotations
 
@@ -50,6 +50,41 @@ def test_android_and_ios_presets_and_views_are_complete() -> None:
     assert "spacetime_template_Android_Pkg" in android_jobs
     assert "spacetime_template_Android_Res_Upload" in android_jobs
     assert "spacetime_template_iOS_Res_Upload" in ios_jobs
+
+
+def test_wechat_resource_jobs_use_webgl_target_without_audio() -> None:
+    """微信先只提供 Config、Shader、UI 三个 WebGL 资源任务。"""
+    wechat_jobs = [
+        JOB_SETUP.PRESETS[name]["job"] for name in JOB_SETUP.select_presets("webgl")
+    ]
+
+    assert wechat_jobs == [
+        "spacetime_template_WeChat_Res_Config",
+        "spacetime_template_WeChat_Res_Shader",
+        "spacetime_template_WeChat_Res_UI",
+    ]
+    assert set(wechat_jobs) == set(JOB_SETUP.VIEWS["WeChat"])
+    assert not any("Audio" in job_name for job_name in wechat_jobs)
+
+
+def test_wechat_resource_job_builds_webgl_resources_on_posix() -> None:
+    """macOS 生成的微信资源任务设置 webgl 平台并使用 Shell。"""
+    xml = JOB_SETUP.build_job_xml(
+        JOB_SETUP.PRESETS["wechat_ui"], "/usr/bin/python3", "auto", "macos"
+    )
+
+    assert "<hudson.tasks.Shell>" in xml
+    assert "export RES_PLATFORM=webgl" in xml
+    assert "<name>BUILD_UI</name>" in xml
+    assert "<artifacts>BuildRes_wechat/ui/**, log/**</artifacts>" in xml
+    assert JOB_SETUP.ENTRY_SCRIPT in xml
+
+
+def test_windows_view_is_marked_for_removal() -> None:
+    """Mac Jenkins 不再展示 Windows 页签。"""
+    assert "Windows" not in JOB_SETUP.VIEWS
+    assert "Windows" not in JOB_SETUP.VIEW_PLATFORMS
+    assert JOB_SETUP.REMOVED_VIEWS["Windows"] == "windows"
 
 
 def test_upload_jobs_define_identity_parameters_and_serial_execution() -> None:
@@ -254,6 +289,17 @@ def test_platform_toml_contains_android_and_ios_mobile_audio_settings() -> None:
     assert platforms["ios"]["resource_dir"] == "BuildRes_ios"
     assert platforms["android"]["audio_source"] == "client/art/fmod/default/Build/Mobile"
     assert platforms["ios"]["audio_source"] == "client/art/fmod/default/Build/Mobile"
+
+
+def test_platform_toml_contains_independent_webgl_resource_settings() -> None:
+    """微信 WebGL 资源使用独立仓库和目录，不复用移动端资源。"""
+    platforms = PLATFORM_CONFIG.load_platforms()
+    webgl = platforms["webgl"]
+
+    assert webgl["label"] == "微信小游戏"
+    assert webgl["resource_repo"].endswith("spacetime_game_template_res_wechat.git")
+    assert webgl["resource_dir"] == "BuildRes_wechat"
+    assert webgl["build_target"] == "WebGL"
 
 
 def test_platform_toml_contains_mobile_hotupdate_repository_settings() -> None:

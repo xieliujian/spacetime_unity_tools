@@ -484,7 +484,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="UI 打包：Unity batchmode + 资源提交")
     parser.add_argument("--project", required=True, help="UI 的 Unity 工程目录")
     parser.add_argument("--unity", default="", help="Unity 可执行文件，默认读 UNITY_EXE 或内置路径")
-    parser.add_argument("--platform", default="windows", choices=["windows", "android", "ios"])
+    parser.add_argument(
+        "--platform", default="windows", choices=["windows", "android", "ios", "webgl"]
+    )
     parser.add_argument("--output", default="", help="输出目录；使用 --repo 时可省略")
     parser.add_argument("--repo", default="", help="资源仓库地址或本地路径")
     parser.add_argument("--repo-dir", default="BuildRes", help="资源仓库工作目录")

@@ -30,7 +30,7 @@ def default_unity_exe() -> str:
 
 
 DEFAULT_UNITY_EXE = default_unity_exe()
-PLATFORM_NAMES = {"windows": "standalone", "android": "android", "ios": "ios"}
+PLATFORM_NAMES = {"windows": "standalone", "android": "android", "ios": "ios", "webgl": "webgl"}
 DEFAULT_COMMIT_MESSAGE = "[Shader] 更新 Shader 打包产物"
 LOG_FILE_SUFFIX = "_other_shader.log"
 LOG_KEEP_COUNT = 25
@@ -365,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--project", required=True, help="Unity 工程目录")
     parser.add_argument("--unity", default="", help="Unity 可执行文件，默认读 UNITY_EXE 或内置路径")
     parser.add_argument(
-        "--platform", default="windows", choices=["windows", "android", "ios"]
+        "--platform", default="windows", choices=["windows", "android", "ios", "webgl"]
     )
     parser.add_argument("--output", default="", help="输出目录；使用 --repo 时可省略")
     parser.add_argument("--repo", default="", help="资源仓库地址或本地路径")

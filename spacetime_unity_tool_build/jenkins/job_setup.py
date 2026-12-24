@@ -180,6 +180,27 @@ PRESETS: dict[str, dict[str, object]] = {
         "kind": "ios",
         "platform": "ios",
     },
+    "wechat_config": {
+        "job": "spacetime_template_WeChat_Res_Config",
+        "description": "微信小游戏配置打包：按 WebGL 目标打配表并提交独立微信资源仓库。",
+        "parameter": ("BUILD_CONFIG", "打包配表"),
+        "artifacts": "BuildRes_wechat/config/**",
+        "platform": "webgl",
+    },
+    "wechat_shader": {
+        "job": "spacetime_template_WeChat_Res_Shader",
+        "description": "微信小游戏 Shader 打包：按 WebGL 目标编译 Shader 变体并提交独立微信资源仓库。",
+        "parameter": ("BUILD_SHADER", "打包 Shader"),
+        "artifacts": "BuildRes_wechat/depend/**, BuildRes_wechat/*.txt, log/**",
+        "platform": "webgl",
+    },
+    "wechat_ui": {
+        "job": "spacetime_template_WeChat_Res_UI",
+        "description": "微信小游戏 UI 打包：按 WebGL 目标打 UI Bundle 并提交独立微信资源仓库。",
+        "parameter": ("BUILD_UI", "打包 UI"),
+        "artifacts": "BuildRes_wechat/ui/**, log/**",
+        "platform": "webgl",
+    },
 }
 
 DESCRIPTION_PUBLISHERS = """    <hudson.plugins.descriptionsetter.DescriptionSetterPublisher>
@@ -207,13 +228,6 @@ VIEWS = {
         "spacetime_template_Android_Res_Upload",
         "spacetime_template_Android_Pkg",
     ),
-    "Windows": (
-        "spacetime_template_Windows_Res_Audio",
-        "spacetime_template_Windows_Res_Config",
-        "spacetime_template_Windows_Res_Shader",
-        "spacetime_template_Windows_Res_UI",
-        "spacetime_template_Windows_Pkg",
-    ),
     "iOS": (
         "spacetime_template_iOS_Res_Audio",
         "spacetime_template_iOS_Res_Config",
@@ -222,12 +236,22 @@ VIEWS = {
         "spacetime_template_iOS_Res_Upload",
         "spacetime_template_iOS_Pkg",
     ),
+    "WeChat": (
+        "spacetime_template_WeChat_Res_Config",
+        "spacetime_template_WeChat_Res_Shader",
+        "spacetime_template_WeChat_Res_UI",
+    ),
 }
 
 VIEW_PLATFORMS = {
-    "Windows": "windows",
     "Android": "android",
     "iOS": "ios",
+    "WeChat": "webgl",
+}
+
+# 已下线的视图：重建 all 或对应平台视图时从 Jenkins 删除
+REMOVED_VIEWS = {
+    "Windows": "windows",
 }
 
 VIEW_COLUMNS = (
@@ -345,6 +369,12 @@ def resolve_runner(preset: dict[str, object], requested_runner: str = "auto") ->
 def select_presets(platform: str = "all") -> list[str]:
     """按平台过滤任务预设，all 返回全部任务。"""
     if platform == "all":
+        if os.name != "nt":
+            return [
+                name
+                for name, preset in PRESETS.items()
+                if str(preset.get("platform", "windows")) != "windows"
+            ]
         return list(PRESETS)
     return [
         name
@@ -654,8 +684,39 @@ def apply_view(base: str, name: str, job_names: tuple[str, ...], user: str, toke
     return "已创建"
 
 
+def delete_view(base: str, name: str, user: str, token: str) -> str:
+    """删除已下线视图；视图原本不存在时视为已完成。"""
+    headers = _csrf_headers(base, user, token)
+    quoted_name = urllib.parse.quote(name)
+    try:
+        _request(
+            f"{base}/view/{quoted_name}/doDelete",
+            user,
+            token,
+            method="POST",
+            data=b"",
+            headers=headers,
+        )
+        return "已删除"
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            return "不存在"
+        raise
+
+
 def apply_views(base: str, user: str, token: str, platform: str = "all") -> int:
     """按平台创建或更新视图标签页。"""
+    for name in REMOVED_VIEWS:
+        removed_platform = REMOVED_VIEWS[name]
+        if platform != "all" and platform != removed_platform:
+            continue
+        try:
+            state = delete_view(base, name, user, token)
+        except urllib.error.HTTPError as error:
+            print(f"[job_setup] 删除视图 {name} 失败：HTTP {error.code}", file=sys.stderr)
+            return 1
+        print(f"[job_setup] 视图 {name} {state}")
+
     for name in VIEWS:
         if platform != "all" and VIEW_PLATFORMS.get(name) != platform:
             continue
@@ -676,7 +737,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--preset", choices=[*PRESETS, "all"], default="all", help="任务预设")
     parser.add_argument(
         "--platform",
-        choices=["all", "windows", "android", "ios"],
+        choices=["all", "windows", "android", "ios", "webgl"],
         default="all",
         help="只部署指定平台的任务和视图",
     )

@@ -70,3 +70,15 @@ audio_source = "client/art/fmod/default/Build/Mobile"
 # Unity 构建目标，资源打包、Xcode 工程导出和 iOS 包构建都使用该目标
 build_target = "iOS"
 
+[webgl]
+# 平台显示名，写在日志和构建描述里
+label = "微信小游戏"
+# WebGL 资源独立仓库；首次运行资源任务前需先在 GitHub 创建该私有仓库
+resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_wechat.git"
+# 工作区里克隆 WebGL 资源仓库的目录名，不与 Android、iOS、Windows 混用
+resource_dir = "BuildRes_wechat"
+# FMOD 暂不接入微信小游戏；保留平台必填字段并指向未来 Web/HTML5 Bank 目录
+audio_source = "client/art/fmod/default/Build/Web"
+# 资源构建器的独立 WebGL 目标
+build_target = "WebGL"
+

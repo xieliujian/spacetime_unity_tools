@@ -311,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--table-tool", default="", help="表工具目录，默认取同级 spacetime_unity_tool_table")
     parser.add_argument("--python", default="", help="调用表工具的 Python 解释器")
     parser.add_argument(
-        "--platform", default="windows", choices=["windows", "android", "ios"]
+        "--platform", default="windows", choices=["windows", "android", "ios", "webgl"]
     )
     parser.add_argument("--no-text", action="store_true", help="只输出 bytes，不输出 txt")
     parser.add_argument(

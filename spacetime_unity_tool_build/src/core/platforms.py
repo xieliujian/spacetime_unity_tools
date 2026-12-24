@@ -30,3 +30,4 @@ class BuildPlatform(Enum):
     ANDROID = "android"
     IOS = "ios"
     WINDOWS = "windows"
+    WEBGL = "webgl"

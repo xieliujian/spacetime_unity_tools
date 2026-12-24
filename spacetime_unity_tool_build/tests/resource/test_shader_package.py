@@ -20,6 +20,7 @@ def test_resolve_platform_maps_windows_to_standalone() -> None:
     assert resolve_platform("windows") == "standalone"
     assert resolve_platform("android") == "android"
     assert resolve_platform("ios") == "ios"
+    assert resolve_platform("webgl") == "webgl"
 
     with pytest.raises(ValueError):
         resolve_platform("ps5")

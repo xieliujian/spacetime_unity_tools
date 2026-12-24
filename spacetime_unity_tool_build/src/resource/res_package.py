@@ -66,7 +66,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ui-project", default="client/art/ui", help="UI 的 Unity 工程目录")
     parser.add_argument("--input", default="design/table", help="配表目录")
     parser.add_argument("--project", default="client/project", help="Unity 工程目录")
-    parser.add_argument("--platform", default="windows", choices=["windows", "android", "ios"])
+    parser.add_argument(
+        "--platform", default="windows", choices=["windows", "android", "ios", "webgl"]
+    )
     parser.add_argument("--repo", default="", help="资源仓库地址")
     parser.add_argument("--repo-dir", default="BuildRes", help="资源仓库工作目录")
     parser.add_argument("--branch", default="main", help="资源仓库分支")

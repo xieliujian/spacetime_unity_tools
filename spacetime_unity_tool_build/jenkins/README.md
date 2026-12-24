@@ -10,10 +10,11 @@
 
 只重建单个任务时用 `--preset config` 或 `--preset shader`。
 
-只部署 Android 或 iOS 平台时用 `--platform android` 或 `--platform ios`：
+只部署 Android、iOS 或微信 WebGL 资源任务时用对应的 `--platform`：
 
     python job_setup.py --platform android
     python job_setup.py --platform ios --ios-node macos
+    python job_setup.py --platform webgl
 
 只重建视图标签页时执行：
 
@@ -23,17 +24,17 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 
 ## 平台视图标签页
 
-顶部标签页由 `VIEWS` 维护，任务按平台归类，`all` 视图始终列出全部任务。
+顶部标签页由 `VIEWS` 维护，任务按平台归类。Mac Jenkins 不显示 Windows 页签，`--views-only` 会删除旧的 `Windows` 视图；在非 Windows 宿主执行默认 `--preset all` 也不会重新部署 Windows 任务。
 
-- `Windows`：包含 `spacetime_template_Windows_Res_Audio`、`spacetime_template_Windows_Res_Config`、`spacetime_template_Windows_Res_Shader`、`spacetime_template_Windows_Res_UI`、`spacetime_template_Windows_Pkg`，当前 5 个任务都是 Windows 的资源与包。
 - `Android`：包含 `spacetime_template_Android_Res_Audio`、`spacetime_template_Android_Res_Config`、`spacetime_template_Android_Res_Shader`、`spacetime_template_Android_Res_UI`、`spacetime_template_Android_Res_Upload`、`spacetime_template_Android_Pkg`。
 - `iOS`：包含 `spacetime_template_iOS_Res_Audio`、`spacetime_template_iOS_Res_Config`、`spacetime_template_iOS_Res_Shader`、`spacetime_template_iOS_Res_UI`、`spacetime_template_iOS_Res_Upload`、`spacetime_template_iOS_Pkg`。
+- `WeChat`：包含 `spacetime_template_WeChat_Res_Config`、`spacetime_template_WeChat_Res_Shader`、`spacetime_template_WeChat_Res_UI`，按 `-resourcePlatform webgl` 构建独立 WebGL 资源；FMOD 暂不接入，因此没有 Audio 任务。
 
 ## 微信小游戏准备状态
 
-当前 `platforms.toml`、平台视图和任务重建脚本仍只处理 Windows、Android、iOS，不会生成微信小游戏任务。模板工程已从 `com.qq.weixin.minigame` 本地包消费官方转换 SDK，上游固定为 `minigame-tuanjie-transform-sdk` 提交 `71c054b05ccde920898277fe9c8e8c2c5a3b8055`（包版本 `0.1.1`）。
+微信小游戏已具备独立的 Config、Shader、UI 三个 WebGL 资源任务，配置位于 `platforms.toml` 的 `[webgl]` 节，产物写入 `BuildRes_wechat` 并提交到 `spacetime_game_template_res_wechat`；首次部署资源任务前需要先创建该私有 GitHub 仓库。模板工程已从 `com.qq.weixin.minigame` 本地包消费官方转换 SDK，上游固定为 `minigame-tuanjie-transform-sdk` 提交 `71c054b05ccde920898277fe9c8e8c2c5a3b8055`（包版本 `0.1.1`）。
 
-微信小游戏出包前仍需完成 WebGL 资源目标、平台导出入口和真机 PoC。后续 Jenkins 任务应使用独立资源目录和公网 HTTPS CDN，不复用 Android、iOS 的 Upload 任务或内网 `localpatchserver`；自动上传只通过 `miniprogram-ci` 生成预览或上传开发版，体验版设置、提审和正式发布仍由微信公众平台完成。
+微信小游戏出包前仍需完成正式平台导出入口、资源运行时接入和真机验收。后续发布任务应使用独立资源目录和公网 HTTPS CDN，不复用 Android、iOS 的 Upload 任务或内网 `localpatchserver`；自动上传只通过 `miniprogram-ci` 生成预览或上传开发版，体验版设置、提审和正式发布仍由微信公众平台完成。
 
 ## 脚本分工
 
@@ -49,7 +50,7 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 | package_release.py | 移动端 Jenkins 打包入口：从当前已发布 CDN 快照解析固定资源输入，再调用原 Android/iOS 打包脚本 |
 | job_setup.py | 写入任务的源码管理、参数、构建命令、归档路径和构建描述规则 |
 | setup_jenkins.bat | 双击入口，调用 job_setup.py --preset all |
-| setup_jenkins_macos.sh | macOS 部署入口，可指定 PYTHON_EXE 并部署 Android/iOS 任务 |
+| setup_jenkins_macos.sh | macOS 部署入口，可指定 PYTHON_EXE 并部署 Android、iOS 与微信 WebGL 资源任务 |
 | download/server.rb | 本机局域网构建包下载站，提供 Android/iOS 时间版本目录与 Range 下载 |
 | download/publish.rb | 发布 APK/IPA 到下载站时间目录并执行版本保留清理 |
 | download/install_download_server_macos.sh | 在 macOS 用户目录安装下载站 LaunchAgent |
@@ -82,6 +83,7 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 | `windows` | `spacetime_game_template_res_standalone` | 工作区 `BuildRes` |
 | `android` | `spacetime_game_template_res_android` | 工作区 `BuildRes_android` |
 | `ios` | `spacetime_game_template_res_ios` | 工作区 `BuildRes_ios` |
+| `webgl` | `spacetime_game_template_res_wechat` | 工作区 `BuildRes_wechat` |
 
 构建命令用 `RES_PLATFORM` 选择平台，新增平台时在 TOML 里加一节同名配置即可。
 Android 与 iOS 音效都取 `client/art/fmod/default/Build/Mobile`，FMOD Studio 的移动平台银行导出到这里，缺失时任务直接报失败。

@@ -13,6 +13,7 @@ from cli.platforms import parse_build_platform
         ("android", BuildPlatform.ANDROID),
         ("ios", BuildPlatform.IOS),
         ("windows", BuildPlatform.WINDOWS),
+        ("webgl", BuildPlatform.WEBGL),
     ),
 )
 def test_parse_build_platform_accepts_only_canonical_values(
