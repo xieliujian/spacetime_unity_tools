@@ -95,6 +95,7 @@ def write_hotupdate_runtime_inputs(
     *,
     fallback_entry_urls: tuple[str, ...] = (),
     allow_empty_baseline_for_debug: bool = False,
+    allow_empty_internal_file_list: bool = False,
     enable_shader_variant_collection_warmup: bool = False,
     request_timeout_seconds: int = _DEFAULT_TIMEOUT_SECONDS,
     entry_probe_timeout_seconds: int = _DEFAULT_ENTRY_PROBE_TIMEOUT_SECONDS,
@@ -123,9 +124,8 @@ def write_hotupdate_runtime_inputs(
         if validated_fallback in validated_entry_urls:
             raise ValueError("热更入口候选不得重复")
         validated_entry_urls.append(validated_fallback)
-    internal_manifest = (
-        b"" if allow_empty_baseline_for_debug else create_internal_file_list(source_dir, version)
-    )
+    use_empty_manifest = allow_empty_baseline_for_debug or allow_empty_internal_file_list
+    internal_manifest = b"" if use_empty_manifest else create_internal_file_list(source_dir, version)
     config: dict[str, object] = {
         "enabled": True,
         "entryUrl": validated_entry_url,

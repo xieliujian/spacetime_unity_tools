@@ -122,6 +122,29 @@ def test_runtime_inputs_can_explicitly_enable_variant_collection_warmup(
     assert config["enableShaderVariantCollectionWarmup"] is True
 
 
+def test_wechat_runtime_inputs_keep_baseline_and_write_empty_manifest(tmp_path: Path) -> None:
+    """微信包不内置资源时保留固定基线版本，并写出零字节包内清单触发全量下载。"""
+    source = tmp_path / "HotUpdate"
+    source.mkdir()
+    entry_url = (
+        "https://spacetime-game-template-res-cdn-1251962014.cos.ap-shanghai.myqcloud.com/"
+        "versions/wechat/entry.json"
+    )
+
+    write_hotupdate_runtime_inputs(
+        source,
+        2,
+        entry_url,
+        allow_empty_internal_file_list=True,
+    )
+
+    config = json.loads((source / "hotupdate.json").read_text(encoding="utf-8"))
+    assert config["packageVersion"] == 2
+    assert config["entryUrl"] == entry_url
+    assert config["allowEmptyBaselineForDebug"] is False
+    assert (source / "internal_file_list.txt").read_bytes() == b""
+
+
 def test_runtime_inputs_write_ordered_local_and_cos_entry_candidates(tmp_path: Path) -> None:
     """运行配置必须保留本地优先、COS 兜底的完整入口顺序。"""
     source = tmp_path / "StreamingAssets"

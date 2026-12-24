@@ -28,13 +28,13 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 
 - `Android`：包含 `spacetime_template_Android_Res_Audio`、`spacetime_template_Android_Res_Config`、`spacetime_template_Android_Res_Shader`、`spacetime_template_Android_Res_UI`、`spacetime_template_Android_Res_Upload`、`spacetime_template_Android_Pkg`。
 - `iOS`：包含 `spacetime_template_iOS_Res_Audio`、`spacetime_template_iOS_Res_Config`、`spacetime_template_iOS_Res_Shader`、`spacetime_template_iOS_Res_UI`、`spacetime_template_iOS_Res_Upload`、`spacetime_template_iOS_Pkg`。
-- `WeChat`：包含 `spacetime_template_WeChat_Res_Config`、`spacetime_template_WeChat_Res_Shader`、`spacetime_template_WeChat_Res_UI`、`spacetime_template_WeChat_Res_Upload`，按 `-resourcePlatform webgl` 构建独立 WebGL 资源；FMOD 暂不接入，因此没有 Audio 任务。
+- `WeChat`：包含 `spacetime_template_WeChat_Res_Config`、`spacetime_template_WeChat_Res_Shader`、`spacetime_template_WeChat_Res_UI`、`spacetime_template_WeChat_Res_Upload`、`spacetime_template_WeChat_Pkg`；资源任务按 `-resourcePlatform webgl` 构建独立 WebGL 资源，Pkg 构建转换小游戏并上传开发版；FMOD 暂不接入，因此没有 Audio 任务。
 
 ## 微信小游戏准备状态
 
-微信小游戏已具备独立的 Config、Shader、UI 三个 WebGL 资源任务和 Upload 任务，配置位于 `platforms.toml` 的 `[webgl]` 节，产物写入 `BuildRes_wechat` 并提交到 `spacetime_game_template_res_wechat`。模板工程已从 `com.qq.weixin.minigame` 本地包消费官方转换 SDK，上游固定为 `minigame-tuanjie-transform-sdk` 提交 `71c054b05ccde920898277fe9c8e8c2c5a3b8055`（包版本 `0.1.1`）。
+微信小游戏已具备独立的 Config、Shader、UI 三个 WebGL 资源任务、Upload 任务和 `spacetime_template_WeChat_Pkg`。配置位于 `platforms.toml` 的 `[webgl]` 节，含 AppID `wx80c263e85f4203e4`，资源产物写入 `BuildRes_wechat` 并提交到 `spacetime_game_template_res_wechat`。模板工程已从 `com.qq.weixin.minigame` 本地包消费官方转换 SDK，上游固定为 `minigame-tuanjie-transform-sdk` 提交 `71c054b05ccde920898277fe9c8e8c2c5a3b8055`（包版本 `0.1.1`）。
 
-微信资源 Upload 复用现有 Git CDN、发布状态和 COS 差异发布编排：资源版本目录、比较状态、入口和 COS 前缀统一使用 `wechat/`，新版本只保存新增或变化对象，未变化资源引用历史版本。该任务独立于 Android/iOS 的 Upload 任务和版本序列，不发布到内网 `localpatchserver`。代码开发版上传仍由单独的 `miniprogram-ci` 任务负责，体验版设置、提审和正式发布仍由微信公众平台完成。
+微信资源 Upload 复用现有 Git CDN、发布状态和 COS 差异发布编排：资源版本目录、比较状态、入口和 COS 前缀统一使用 `wechat/`，新版本只保存新增或变化对象，未变化资源引用历史版本。该任务独立于 Android/iOS 的 Upload 任务和版本序列，不发布到内网 `localpatchserver`。`WeChat_Pkg` 构建、校验、归档 `minigame/` 后调用 `miniprogram-ci` 上传开发版；上传成功不等于提审，体验版设置、提审和正式发布仍由微信公众平台完成。
 
 ## 脚本分工
 
@@ -47,7 +47,9 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 | run_package_win.py | 构建 Windows 玩家包并提交发布仓库 |
 | run_package_android.py | 导出 Android Gradle 工程，用 gradle assembleRelease 出 APK 并发布下载站 |
 | run_package_ios.py | 在 macOS 导出 Unity Xcode 工程，用 xcodebuild 生成 IPA 并发布下载站 |
-| package_release.py | 移动端 Jenkins 打包入口：从当前已发布 CDN 快照解析固定资源输入，再调用原 Android/iOS 打包脚本 |
+| run_package_wechat.py | 校验固定微信 BuildRes 提交，生成 Resources 热更输入，调用 Unity/微信转换 SDK，校验包体、归档并用 miniprogram-ci 上传开发版 |
+| wechat_ci_upload.cjs | 调用持久安装的 miniprogram-ci 上传小游戏开发版，上传密钥只从受限文件路径读取 |
+| package_release.py | 平台 Jenkins 打包入口：从当前已发布 CDN 快照解析固定资源输入，再调用 Android/iOS/微信打包脚本 |
 | job_setup.py | 写入任务的源码管理、参数、构建命令、归档路径和构建描述规则 |
 | setup_jenkins.bat | 双击入口，调用 job_setup.py --preset all |
 | setup_jenkins_macos.sh | macOS 部署入口，可指定 PYTHON_EXE 并部署 Android、iOS 与微信 WebGL 资源任务 |
@@ -64,6 +66,7 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 | 字段 | 作用 |
 | --- | --- |
 | `label` | 平台显示名 |
+| `appid` | 微信小游戏 AppID，供转换和 CI 上传使用，不是密钥 |
 | `resource_repo` | 该平台资源仓库地址 |
 | `resource_dir` | 工作区里克隆资源仓库的目录名 |
 | `audio_source` | FMOD 银行来源目录 |
@@ -124,10 +127,28 @@ iOS 打包任务另有默认关闭的布尔参数 `HOTUPDATE_TEST_EMPTY_BASELINE
 
 生成的 `hotupdate.json` 还包含默认关闭的 `enableShaderVariantCollectionWarmup: false`。该字段只控制 ShaderBundle 内 `ShaderVariantCollection.WarmUp()`；缺省时跳过变体集合预热，仍执行全量 Shader 预热。后续接入有效变体集合产物后再由构建输入显式开启。
 
+## 微信小游戏 Pkg 与开发版上传
+
+`spacetime_template_WeChat_Pkg` 默认提供 `BUILD_WECHAT=true`、`BUILD_DEBUG=true`、`UPLOAD_WECHAT=true`。构建入口先执行 `package_release.py`，从 Git CDN 的 `versions/wechat/entry.json` 与 `wechat/version_N/release.json` 解析固定资源提交、版本，再与 COS 同路径入口和私有来源记录核对。传给打包脚本的 `HOTUPDATE_ENTRY_URL` 只能是 COS 公网 HTTPS 入口，不使用 Android/iOS 的内网候选。
+
+微信 Pkg 不把 BuildRes 物理文件放入小游戏代码包。脚本先把固定 `BuildRes_wechat` 提交导出到临时目录验证完整性和无符号链接，再在 `client/project/Assets/Resources/Internal/Launch/HotUpdate/` 生成含固定 `packageVersion` 的 `hotupdate.json` 和零字节 `internal_file_list.txt`。Core 的 `InstallWeChat` 从 Resources 读取这两份输入并显式允许空包内清单，首次启动按 `entryUrls` 从 COS 下载全部资源；Android/iOS 继续使用真实包内资源基线，不受影响。
+
+Unity 通过 `Game.Build.WeChatPlayerBuilder.Build` 调用 `com.qq.weixin.minigame` 转换 SDK，输出到 `client/project/Builds/WeChatPkg/minigame`，随后复制到工作区 `out/wechat/minigame` 并清理临时转换目录。校验包括必需文件、`project.config.json` 的 `compileType=game` 与 AppID、禁止文件（`.bank`、`.key`、`.pem`、`.p12`、`.mobileprovision`）、4 MiB 主包上限和 30 MiB 总包上限；`out/wechat/pkg_info.json` 记录代码版本、资源版本与提交、包体大小和上传状态，Jenkins 归档 `out/wechat/minigame/**`、`pkg_info.json` 与 `log/**`。
+
+`UPLOAD_WECHAT=true` 时脚本通过 Node.js 调用官方 `miniprogram-ci` 上传开发版。当前本机准备方式：
+
+- Node.js 22.14.0 位于 `/Users/xieliujian/jenkins/tools/node-v22.14.0-darwin-arm64`，已链接为 Jenkins `bin/node`、`bin/npm`、`bin/npx`。
+- `miniprogram-ci@2.1.31` 持久安装在 `/Users/xieliujian/jenkins/wechat-ci/node_modules/miniprogram-ci`。
+- 代码上传私钥放在仓库外 `/Users/xieliujian/jenkins/wechat-upload.key`，权限 `600`，不提交、不进构建日志；也可用 `WECHAT_UPLOAD_PRIVATE_KEY_PATH` 指向 Jenkins Credentials 绑定生成的临时路径。
+- 微信公众平台「开发管理 → 开发设置 → 小程序代码上传」必须启用 IP 白名单，加入 Jenkins 公网出口 IPv4。私钥和 AppSecret 不是同一凭据，CI 上传只需要代码上传私钥，不需要 AppSecret。
+- 其他机器可用 npm 将 `miniprogram-ci@2.1.31` 安装到 `~/jenkins/wechat-ci`，或通过 `MINIPROGRAM_CI_MODULE`、`NODE_EXE` 指定位置。
+
+上传成功后开发版进入微信公众平台版本管理，脚本不会自动提审或发布。`UPLOAD_WECHAT=false` 可用于只构建、校验和归档；上传失败时产物仍保留，但 Jenkins 任务失败并输出明确原因。
+
 ## 任务内容
 
 - 源码管理：模板仓库 main，检出到 src，检出阶段不递归子模块
-- 参数：资源与平台打包任务提供各自主开关；Windows、Android、iOS 包额外提供默认勾选的 BUILD_DEBUG；iOS 包提供默认关闭的 `HOTUPDATE_TEST_EMPTY_BASELINE`；Android、iOS 包不提供资源身份文本参数，由 `package_release.py` 从已发布 CDN 快照解析；Upload 任务提供 `PLATFORM`、`RESOURCE_COMMIT`、`SOURCE_JOB`、`SOURCE_BUILD_NO` 四个文本参数
+- 参数：资源与平台打包任务提供各自主开关；Windows、Android、iOS、微信包额外提供默认勾选的 `BUILD_DEBUG`；iOS 包提供默认关闭的 `HOTUPDATE_TEST_EMPTY_BASELINE`；微信 Pkg 提供默认开启的 `UPLOAD_WECHAT`；Android、iOS、微信包不提供资源身份文本参数，由 `package_release.py` 从已发布 CDN 快照解析；Upload 任务提供 `PLATFORM`、`RESOURCE_COMMIT`、`SOURCE_JOB`、`SOURCE_BUILD_NO` 四个文本参数
 - 编译宏：Windows 和 Android 包在 Unity 启动前临时写入 `Assets/csc.rsp`，Debug 包附加 `-define:DEBUG_MODE`，构建后恢复原文件
 - 构建命令：chcp 65001、设置 PYTHON_EXE、更新两个子模块、执行本目录的 run_res.py
 - 归档：Config 为 BuildRes/config/**，Shader 为 BuildRes/depend/**、BuildRes/*.txt 与 log/**

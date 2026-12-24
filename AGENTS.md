@@ -16,10 +16,11 @@
 - `file_list.txt.zip` 每版都生成并上传到 CDN，供客户端和 `localpatchserver` 获取完整资源集合；它不参与资源新增、变化、未变化或删除统计。比较以清单内普通资源行的 `FileName` 和原始 `FileMD5` 为准。
 - 每次发布生成完整清单，但 `version_N` 目录只写本次新增或变化对象。未变化行保留最后一次变化时的 `FileVersion` 和 `FileUrl`，继续引用历史版本目录。只要活动清单仍引用历史目录，就不得删除该目录。
 - Jenkins Upload 自动任务必须绑定 `RESOURCE_COMMIT`、`SOURCE_JOB`、`SOURCE_BUILD_NO`，并在拿到平台锁后检出指定提交。`BUILD_DEC` 只用于人类可读描述，不能作为快照身份。
-- Android、iOS Jenkins 打包任务不要求人工填写资源提交、版本号或入口。`package_release.py` 从同一个已发布 CDN 提交读取当前入口和对应 `release.json`，校验后把固定输入显式交给原打包脚本；不得改用 BuildRes 最新 `main` 或 Jenkins 最后一次成功构建来拼接包内资源。
+- Android、iOS、微信小游戏 Jenkins 打包任务不要求人工填写资源提交、版本号或入口。`package_release.py` 从同一个已发布 CDN 提交读取当前入口和对应 `release.json`，校验后把固定输入显式交给原打包脚本；微信必须解析 `wechat/` 目录且只使用 COS 公网 HTTPS 入口；不得改用 BuildRes 最新 `main` 或 Jenkins 最后一次成功构建来拼接包内资源。
 - 同一平台发布必须串行化。私有 GitHub CDN 负责版本分配与完整校验，发布状态仓库是派生比较缓存；COS 必须在入口切换前回读校验同一版本对象，并且不得回退已有更高版本。
 - 上传任务必须写入 `release.json`，并在 Jenkins 描述、控制台摘要和 Git 提交正文记录平台、`FileListNo`、BuildRes SHA、来源任务、来源构建号、Upload 任务和 Upload 构建号。
-- 当前移动端只做 Android、iOS 的 CDN 资源热更包。不得实现完整离线包、`OFFLINE_FULL_RESOURCES`、子包、静默下载、低清、提审、新手、智能体积裁剪或 `BUILD_SAMPLE_PACKAGE`。
+- 当前客户端只做 Android、iOS 与微信小游戏的 CDN 资源热更包。不得实现完整离线包、`OFFLINE_FULL_RESOURCES`、子包、静默下载、低清、提审、新手、智能体积裁剪或 `BUILD_SAMPLE_PACKAGE`。
+- 微信 Pkg 不把物理 BuildRes 拷入代码包，固定资源版本和提交用于校验与记录；构建前把 `hotupdate.json` 和零字节 `internal_file_list.txt` 写入 `Resources/Internal/Launch/HotUpdate/`，使运行时首启从 COS 全量下载。转换后必须校验必需文件、AppID、禁止文件、4 MiB 主包和 30 MiB 总包限制；使用 `miniprogram-ci` 上传开发版时必须把私钥放在仓库外的受限文件或 Jenkins Credentials，禁止记录私钥内容、AppSecret 或上传签名 URL。
 - 当前只热更资源。不得实现 Lua、XLua、Struct、Android Bin 或 Windows Bin 等代码和原生补丁链路。Windows 只生成或拉取本地 `BuildRes`。
 - 工具发布端与 Core 运行时使用同一套客户端事务保留路径规则：`FileName` 首段大小写不敏感禁止 `external_file_list.txt`、`external_file_list.txt.tmp`、`WritingBin.txt`、`WritingBin.txt.tmp`，任一路径段大小写不敏感禁止以 `.hotupdate.install.tmp` 结尾。扫描必须在压缩前校验逻辑路径，清单解析和发布校验也不得放行。
 - 新实现通过配置和环境变量接收仓库地址、分支、路径和凭据。禁止把账号、令牌或密钥写入源码、配置样例或日志。

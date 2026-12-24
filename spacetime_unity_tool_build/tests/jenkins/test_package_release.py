@@ -31,6 +31,7 @@ PACKAGE_RELEASE = _load_script()
 def _create_cdn_repository(
     root: Path,
     *,
+    platform: str = "ios",
     version: int = 9,
     commit: str = "a" * 40,
     entry_version: int | None = None,
@@ -47,27 +48,34 @@ def _create_cdn_repository(
         check=True,
     )
     if with_entry:
-        (repository / "versions" / "ios").mkdir(parents=True)
+        directory = "wechat" if platform == "webgl" else platform
+        (repository / "versions" / directory).mkdir(parents=True)
         entry = {
             "encoding": "utf-8",
-            "file_list_base_url": "/hotupdate/ios",
+            "file_list_base_url": f"/hotupdate/{directory}",
             "file_list_no": version if entry_version is None else entry_version,
             "schema_version": 1,
         }
-        (repository / "versions" / "ios" / "entry.json").write_text(
+        (repository / "versions" / directory / "entry.json").write_text(
             json.dumps(entry), encoding="utf-8"
         )
-    version_dir = repository / "ios" / f"version_{version}"
+    version_dir = repository / (
+        "wechat" if platform == "webgl" else platform
+    ) / f"version_{version}"
     version_dir.mkdir(parents=True)
     metadata = {
-        "platform": "ios",
+        "platform": platform,
         "file_list_no": version,
         "version_dir": f"version_{version}",
         "trigger_mode": "manual",
         "source_job": None,
         "source_build_no": None,
         "buildres_commit": commit,
-        "upload_job": "spacetime_template_iOS_Res_Upload",
+        "upload_job": (
+            "spacetime_template_WeChat_Res_Upload"
+            if platform == "webgl"
+            else "spacetime_template_iOS_Res_Upload"
+        ),
         "upload_build_no": 12,
     }
     (version_dir / "release.json").write_text(json.dumps(metadata), encoding="utf-8")
@@ -225,3 +233,55 @@ def test_resolve_inputs_rejects_cos_version_not_matching_local(tmp_path: Path) -
         PACKAGE_RELEASE.resolve_published_package_inputs(
             "ios", settings, cos_gateway=_Gateway()
         )
+
+
+def test_resolve_wechat_inputs_use_wechat_directories_and_https_cos_entry(
+    tmp_path: Path,
+) -> None:
+    """微信打包必须从 wechat 目录解析版本，并只注入公网 HTTPS COS 入口。"""
+    commit = "d" * 40
+    repository, cdn_commit = _create_cdn_repository(
+        tmp_path,
+        platform="webgl",
+        version=2,
+        commit=commit,
+    )
+    cos_base = "https://bucket.invalid/wechat"
+    cos_entry = "https://bucket.invalid/versions/wechat/entry.json"
+    settings = {
+        "cdn_repo": str(repository),
+        "hotupdate_branch": "main",
+        "cos_bucket": "bucket-1250000000",
+        "cos_region": "ap-shanghai",
+        "cos_file_list_base_url": cos_base,
+    }
+    metadata_bytes = (repository / "wechat" / "version_2" / "release.json").read_bytes()
+    entry_bytes = json.dumps(
+        {
+            "encoding": "utf-8",
+            "file_list_base_url": cos_base,
+            "file_list_no": 2,
+            "schema_version": 1,
+        }
+    ).encode("utf-8")
+
+    class _Gateway:
+        def get_bytes(self, key: str) -> bytes | None:
+            values = {
+                "versions/wechat/entry.json": entry_bytes,
+                "wechat/version_2/release.json": metadata_bytes,
+            }
+            return values.get(key)
+
+    inputs = PACKAGE_RELEASE.resolve_published_package_inputs(
+        "webgl", settings, cos_gateway=_Gateway()
+    )
+
+    assert inputs.resource_commit == commit
+    assert inputs.resource_version == 2
+    assert inputs.entry_url == cos_entry
+    assert inputs.fallback_entry_urls == ()
+    assert inputs.cdn_commit == cdn_commit
+    environment = PACKAGE_RELEASE.build_packager_environment(inputs, {})
+    assert environment["HOTUPDATE_ENTRY_URL"] == cos_entry
+    assert environment["HOTUPDATE_FALLBACK_ENTRY_URLS"] == ""

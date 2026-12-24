@@ -1,9 +1,9 @@
-"""Jenkins 移动端打包入口：从当前已发布资源快照解析固定打包输入。
+"""Jenkins 平台打包入口：从当前已发布资源快照解析固定打包输入。
 
 Jenkins 打包页面只保留构建开关。本入口读取平台配置中的 CDN 仓库、分支和客户端入口，
 在一个临时浅克隆里读取 ``versions/<platform>/entry.json`` 指向的版本及其
 ``release.json``，再把同一条发布记录中的完整提交、版本号和入口地址显式交给原 Android
-或 iOS 打包脚本。这里不读取 BuildRes 的最新 ``main``，也不从 Jenkins 的历史成功记录猜
+、iOS 或微信小游戏打包脚本。这里不读取 BuildRes 的最新 ``main``，也不从 Jenkins 的历史成功记录猜
 资源版本，避免提交、版本和包内文件来自不同快照。
 """
 
@@ -38,7 +38,7 @@ from ports.cos_storage import CosObjectGateway  # noqa: E402
 from resource_hotupdate.package_inputs import validate_entry_url  # noqa: E402
 from resource_hotupdate.release_metadata import ReleaseMetadata  # noqa: E402
 
-_ALLOWED_PLATFORMS = frozenset({"android", "ios"})
+_ALLOWED_PLATFORMS = frozenset({"android", "ios", "webgl"})
 _ENTRY_KEYS = frozenset(
     {"encoding", "file_list_base_url", "file_list_no", "schema_version"}
 )
@@ -47,7 +47,15 @@ _GIT_COMMIT_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 PACKAGE_SCRIPTS = {
     "android": MODULE_DIR / "run_package_android.py",
     "ios": MODULE_DIR / "run_package_ios.py",
+    "webgl": MODULE_DIR / "run_package_wechat.py",
 }
+
+
+def _platform_directory_name(platform_name: str) -> str:
+    """返回资源入口与版本目录使用的平台目录名。"""
+    if platform_name == "webgl":
+        return "wechat"
+    return platform_name
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +71,23 @@ class PublishedPackageInputs:
 
 def _platform_entry_candidates(platform_name: str, settings: Mapping[str, str]) -> tuple[str, ...]:
     """读取本地候选并追加 COS 兜底入口，返回去重后的有序列表。"""
+    directory_name = _platform_directory_name(platform_name)
+    if platform_name == "webgl":
+        base_value = settings.get("cos_file_list_base_url", "").strip()
+        if not base_value:
+            raise RuntimeError("微信打包缺少 cos_file_list_base_url")
+        try:
+            base = validate_entry_url(base_value).rstrip("/")
+        except ValueError as error:
+            raise RuntimeError(f"微信 COS 资源基础地址非法: {error}") from error
+        parsed = urlsplit(base)
+        if parsed.scheme.lower() != "https":
+            raise RuntimeError("微信资源基础地址必须使用 HTTPS")
+        path = parsed.path.rstrip("/")
+        parent = path.rsplit("/", 1)[0] if "/" in path else ""
+        cos_entry = f"{parsed.scheme}://{parsed.netloc}{parent}/versions/{directory_name}/entry.json"
+        return (cos_entry,)
+
     primary = validate_entry_url(_require_text(settings, "hotupdate_entry_url"))
     configured = settings.get("hotupdate_local_entry_urls", "").strip()
     local_values = [primary]
@@ -86,14 +111,15 @@ def _platform_entry_candidates(platform_name: str, settings: Mapping[str, str]) 
         parsed = urlsplit(base)
         path = parsed.path.rstrip("/")
         parent = path.rsplit("/", 1)[0] if "/" in path else ""
-        cos_entry = f"{parsed.scheme}://{parsed.netloc}{parent}/versions/{platform_name}/entry.json"
+        cos_entry = f"{parsed.scheme}://{parsed.netloc}{parent}/versions/{directory_name}/entry.json"
         ordered.append(cos_entry)
     return tuple(ordered)
 
 
 def _cos_metadata_key(platform_name: str, version: int) -> str:
     """返回与 GitHub CDN 一致的 COS 发布来源记录键。"""
-    return f"{platform_name}/version_{version}/release.json"
+    directory_name = _platform_directory_name(platform_name)
+    return f"{directory_name}/version_{version}/release.json"
 
 
 def _verify_cos_matches_local(
@@ -104,8 +130,9 @@ def _verify_cos_matches_local(
     gateway: CosObjectGateway,
 ) -> None:
     """确认 COS 当前入口和私有来源记录与本地 Git 已发布版本完全一致。"""
+    directory_name = _platform_directory_name(platform_name)
     expected_base = validate_entry_url(_require_text(settings, "cos_file_list_base_url")).rstrip("/")
-    entry_bytes = gateway.get_bytes(f"versions/{platform_name}/entry.json")
+    entry_bytes = gateway.get_bytes(f"versions/{directory_name}/entry.json")
     if entry_bytes is None:
         raise RuntimeError("COS 尚未镜像当前平台入口，请先成功执行资源上传")
     try:
@@ -178,7 +205,7 @@ def _parse_active_version(data: bytes, platform_name: str) -> int:
 
     参数：
         data: ``versions/<platform>/entry.json`` 的 UTF-8 字节。
-        platform_name: ``android`` 或 ``ios``。
+        platform_name: ``android``、``ios`` 或 ``webgl``。
 
     返回：
         入口指向的正 Int32 版本号。
@@ -206,10 +233,11 @@ def _parse_active_version(data: bytes, platform_name: str) -> int:
         and not isinstance(version_value, bool)
         and 1 <= version_value <= _INT32_MAX
     )
+    directory_name = _platform_directory_name(platform_name)
     if (
         raw["encoding"] != "utf-8"
         or raw["schema_version"] != 1
-        or raw["file_list_base_url"] != f"/hotupdate/{platform_name}"
+        or raw["file_list_base_url"] != f"/hotupdate/{directory_name}"
         or not is_valid_version
     ):
         raise ValueError("CDN 版本入口字段值不符合当前平台协议")
@@ -317,7 +345,7 @@ def _resolve_snapshot_version(
 
     参数：
         repository: 已固定提交的临时 CDN 仓库。
-        platform_name: ``android`` 或 ``ios``。
+        platform_name: ``android``、``ios`` 或 ``webgl``。
 
     返回：
         入口版本号与同版本发布来源记录。
@@ -329,9 +357,10 @@ def _resolve_snapshot_version(
     约束与副作用：
         只读取同一 ``HEAD`` 提交的两个协议文件，不访问资源仓库。
     """
+    directory_name = _platform_directory_name(platform_name)
     try:
         entry_bytes = _read_snapshot_file(
-            repository, f"versions/{platform_name}/entry.json"
+            repository, f"versions/{directory_name}/entry.json"
         )
     except RuntimeError as error:
         raise RuntimeError(
@@ -342,7 +371,7 @@ def _resolve_snapshot_version(
     except ValueError as error:
         raise RuntimeError(f"已发布 CDN 入口非法: {error}") from error
 
-    metadata_path = f"{platform_name}/version_{version}/release.json"
+    metadata_path = f"{directory_name}/version_{version}/release.json"
     try:
         metadata_bytes = _read_snapshot_file(repository, metadata_path)
     except RuntimeError as error:
@@ -373,7 +402,7 @@ def resolve_published_package_inputs(
     """从平台当前已发布 CDN 快照解析移动端打包输入。
 
     参数：
-        platform_name: ``android`` 或 ``ios``。
+        platform_name: ``android``、``ios`` 或 ``webgl``。
         settings: ``platforms.toml`` 中该平台的配置。
 
     返回：

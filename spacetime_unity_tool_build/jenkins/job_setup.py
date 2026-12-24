@@ -214,6 +214,18 @@ PRESETS: dict[str, dict[str, object]] = {
         "kind": "upload",
         "platform": "webgl",
     },
+    "wechat_pkg": {
+        "job": "spacetime_template_WeChat_Pkg",
+        "description": "微信小游戏包：固定已发布资源构建 WebGL，经转换 SDK 导出 minigame、校验归档并上传微信开发版。",
+        "parameter": ("BUILD_WECHAT", "打微信小游戏包"),
+        "has_debug_parameter": True,
+        "boolean_parameters": (
+            ("UPLOAD_WECHAT", "构建成功后上传微信开发版", True),
+        ),
+        "artifacts": "out/wechat/minigame/**, out/wechat/pkg_info.json, log/**",
+        "kind": "wechat",
+        "platform": "webgl",
+    },
 }
 
 DESCRIPTION_PUBLISHERS = """    <hudson.plugins.descriptionsetter.DescriptionSetterPublisher>
@@ -254,6 +266,7 @@ VIEWS = {
         "spacetime_template_WeChat_Res_Shader",
         "spacetime_template_WeChat_Res_UI",
         "spacetime_template_WeChat_Res_Upload",
+        "spacetime_template_WeChat_Pkg",
     ),
 }
 
@@ -318,6 +331,7 @@ ENTRY_SCRIPTS = {
     "windows": WINDOWS_ENTRY_SCRIPT,
     "android": MOBILE_RELEASE_ENTRY_SCRIPT,
     "ios": MOBILE_RELEASE_ENTRY_SCRIPT,
+    "wechat": MOBILE_RELEASE_ENTRY_SCRIPT,
     "upload": UPLOAD_ENTRY_SCRIPT,
 }
 
