@@ -1,15 +1,19 @@
 """Shader 打包命令与尺寸解析的回归测试。"""
 
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 from resource.shader_package import (
+    NON_SHADER_DATABASE_PATHS,
+    SHADER_COMMIT_PATHS,
     build_unity_command,
     clear_shader_cache,
     default_unity_exe,
     parse_bundle_sizes,
+    restore_non_shader_databases,
     resolve_shader_container_output_root,
     resolve_platform,
 )
@@ -109,3 +113,56 @@ def test_parse_bundle_sizes_reads_compiled_size(tmp_path: Path) -> None:
     shaders = [item for item in reports[0].categories if item[0] == "Shaders"][0]
     assert shaders[1] == pytest.approx(2150.4)
     assert shaders[2] == pytest.approx(95.0)
+
+
+def test_shader_commit_only_owns_depend_and_build_list() -> None:
+    """验证 Shader 任务不会提交由 UI 等业务任务维护的数据库。"""
+    assert SHADER_COMMIT_PATHS == ("depend", "builds.txt")
+
+
+def test_restore_non_shader_databases_preserves_existing_records(tmp_path: Path) -> None:
+    """验证 Shader 构建后恢复含 UI 记录的数据库，并清理新生成的数据库文件。"""
+    repo = tmp_path / "BuildRes"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "config", "user.email", "test@example.com"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "config", "user.name", "测试"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    ui_database = repo / "assetbundledb_ui.txt"
+    ui_database.write_text(
+        "depend/shader_ui.assetbundle\t3\nui/prefab/loginformalpanel\t4\n",
+        encoding="utf-8",
+    )
+    subprocess.run(
+        ["git", "add", "assetbundledb_ui.txt"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "commit", "-m", "初始化资源库"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+    expected_ui_database = ui_database.read_bytes()
+    for relative_path in NON_SHADER_DATABASE_PATHS:
+        (repo / relative_path).write_text("depend/shader_ui.assetbundle\t3\n", encoding="utf-8")
+
+    restore_non_shader_databases(repo)
+
+    assert ui_database.read_bytes() == expected_ui_database
+    for relative_path in NON_SHADER_DATABASE_PATHS:
+        if relative_path != "assetbundledb_ui.txt":
+            assert not (repo / relative_path).exists()

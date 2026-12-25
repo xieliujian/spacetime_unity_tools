@@ -37,6 +37,14 @@ LOG_KEEP_COUNT = 25
 LOG_TAIL_LINES = 40
 SHADER_CACHE_PATHS = ("Library/ShaderCache", "Library/ShaderCache.db")
 DEFAULT_SHADER_CONTAINER_OUTPUT_ROOT = "Assets/Shaders"  # project 内 ShaderContainer 输出根目录
+SHADER_COMMIT_PATHS = ("depend", "builds.txt")
+NON_SHADER_DATABASE_PATHS = (
+    "assetbundledb_scene.txt",
+    "assetbundledb_ui.txt",
+    "assetbundledb_other.txt",
+    "assetbundledb_character.txt",
+    "assetbundledb_particle.txt",
+)
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -241,6 +249,41 @@ def clear_shader_cache(project_dir: Path) -> list[str]:
     return removed
 
 
+def restore_non_shader_databases(repo_dir: Path) -> None:
+    """还原 Shader 任务不拥有的五个客户端资源库。
+
+    Unity 每次只构建一个资源域时，也会把本次清单写成五个只含 Shader 记录的数据库。
+    这些文件由各业务资源任务维护并包含完整记录；Shader 任务若提交它们，会把 UI
+    等已有 Bundle 从数据库删除。已跟踪文件恢复为仓库版本，首次构建产生的新文件直接清理。
+    """
+    completed = subprocess.run(
+        ["git", "-C", str(repo_dir), "ls-files", "--", *NON_SHADER_DATABASE_PATHS],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        detail = completed.stderr.strip()
+        raise RuntimeError(f"读取 Shader 数据库基线失败：{detail}")
+
+    tracked_paths = {line for line in completed.stdout.splitlines() if line}
+    for relative_path in NON_SHADER_DATABASE_PATHS:
+        target_path = repo_dir / relative_path
+        if relative_path in tracked_paths:
+            restored = subprocess.run(
+                ["git", "-C", str(repo_dir), "checkout", "--", relative_path],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if restored.returncode != 0:
+                raise RuntimeError(restored.stderr.strip())
+        elif target_path.exists():
+            target_path.unlink()
+
+    print("[package_shader] 已还原非 Shader 资源数据库")
+
+
 def resolve_log_root(explicit: Path | None) -> Path:
     """解析日志根目录：显式指定优先，其次 Jenkins 的 WORKSPACE，最后当前目录。"""
     if explicit is not None:
@@ -311,6 +354,9 @@ def package_shader(
     active_repo_dir: Path | None = None
     if repo:
         active_repo_dir = (repo_dir or Path("BuildRes")).resolve()
+        is_repo_exists = active_repo_dir.is_dir()
+        if is_repo_exists:
+            restore_non_shader_databases(active_repo_dir)
         ensure_repo(repo, active_repo_dir, branch)
         target_output = active_repo_dir
     else:
@@ -334,6 +380,9 @@ def package_shader(
         completed = subprocess.run(command, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as error:
         raise RuntimeError("Unity Shader 打包超时") from error
+    finally:
+        if active_repo_dir is not None:
+            restore_non_shader_databases(active_repo_dir)
 
     if completed.returncode != 0:
         print_log_tail(log_file)
@@ -349,7 +398,7 @@ def package_shader(
         if active_repo_dir is None:
             raise ValueError("提交资源仓库需要同时提供 repo")
         message = commit_message or DEFAULT_COMMIT_MESSAGE
-        committed = commit_paths(active_repo_dir, ["."], message)
+        committed = commit_paths(active_repo_dir, list(SHADER_COMMIT_PATHS), message)
         print(f"[package_shader] 资源提交={'已提交' if committed else '无改动'}")
         if committed and push_remote:
             push(active_repo_dir, branch)
