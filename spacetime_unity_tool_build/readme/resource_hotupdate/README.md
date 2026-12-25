@@ -29,6 +29,31 @@
 - 子包、场景包、后台静默下载和按分包 ID 调度。
 - `BUILD_SAMPLE_PACKAGE` 的目录裁剪行为。
 
+## Windows 程序更新模式参考（单 exe 更新与启动器更新）
+
+当前阶段 Windows 只构建或拉取本地 `BuildRes`，不进入热更发布链路。以下记录 Windows 程序本体（exe、dll、UnityPlayer.dll、game_Data 等）更新的文件锁约束和两种常见参考模式；这些能力尚未实现，也不属于当前运行时资源热更范围。
+
+### Windows 文件锁约束
+
+- 正在运行的 exe 不能删除、不能原地覆盖，但可以在同目录内重命名。
+- 已加载的 dll 同样不能删除或覆盖，但可以在同目录内重命名；未加载的 dll 可以直接替换。
+- `game.exe`、`UnityPlayer.dll`、CEF 相关文件（如 `CEFSubProcess.exe`、`libcef.dll`）只能“先下载校验，退出后替换，重启生效”，不能在运行中原地热替换。
+
+### 单 exe 更新（改名法）
+
+- 预下载：将新版下载为 `game.exe.new` / `*.dll.new`，完成大小、哈希与代码签名校验后写入 `pending` 标记。
+- 旧进程替换：运行中将 `game.exe` 改名为 `game.exe.old`（同目录改名允许），将 `game.exe.new` 放回原位为 `game.exe`，再用 `CreateProcess` 拉起 `game.exe --post-update`，随后旧进程退出。
+- 新进程收尾：删除 `*.old`；删除失败则下次启动再删，然后正常进入游戏。
+- 回滚：替换或拉起失败时把 `.old` 改回原名即可回滚；部分旧包也会附带类似 `del /a /f /q *.old` 的清理脚本。
+
+### 启动器更新（独立启动器 / 临时 updater）
+
+更稳妥的做法是让未处于被替换文件集合中的外部进程执行替换：
+
+- 独立启动器：由固定的 `Launcher.exe` 作为入口，检查版本并下载新版本到暂存目录（如 `update\`），校验哈希与签名；确认游戏主进程及子进程（如 `CEFSubProcess.exe`）全部退出后，备份并替换 `game.exe`、`UnityPlayer.dll`、dll 和 `game_Data` 等文件，再拉起游戏；新版本成功启动一次后清理备份，失败则按备份回滚。该模式还便于安装、修复、完整性校验和多产品统一入口。
+- 临时 updater（新版 exe 当 updater）：旧 exe 先把新版下载到 `update\` 或 `game_new.exe`，等待子进程退出后启动 `game_new.exe --apply-update <安装目录>`（或把一个小更新器复制到 `%TEMP%` 运行），随后旧 exe 退出；更新器等待旧进程真正结束后再替换 `game.exe` 和各个 dll，替换前备份，成功启动一次后清理，失败就回滚。
+- 启动器自身需要更新时，同样采用上述单 exe 改名法，或在外层保留一个极小的引导器。
+
 ## 核心原则
 
 ```text
