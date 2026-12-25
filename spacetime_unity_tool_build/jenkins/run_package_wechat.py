@@ -35,7 +35,7 @@ TEMPLATE_SUBMODULES = (
     "client/spacetime_unity_tools",
     "client/spacetime_unity_packages",
 )
-UNITY_EXECUTE_METHOD = "Game.Build.WeChatPlayerBuilder.Build"
+UNITY_EXECUTE_METHOD = "ST.Core.PlayerBuilder.BuildWeChat"
 DEFAULT_MAC_UNITY_EXE = "/Applications/Unity/Hub/Editor/2022.3.35f1/Unity.app/Contents/MacOS/Unity"
 DEFAULT_WIN_UNITY_EXE = "D:/Program Files/Unity 2022.3.35f1/Editor/Unity.exe"
 PROJECT_RELATIVE = "client/project"

@@ -32,7 +32,7 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 
 ## 微信小游戏准备状态
 
-微信小游戏已具备独立的 Config、Shader、UI 三个 WebGL 资源任务、Upload 任务和 `spacetime_template_WeChat_Pkg`。配置位于 `platforms.toml` 的 `[webgl]` 节，含 AppID `wx80c263e85f4203e4`，资源产物写入 `BuildRes_wechat` 并提交到 `spacetime_game_template_res_wechat`。模板工程已从 `com.qq.weixin.minigame` 本地包消费官方转换 SDK，上游固定为 `minigame-tuanjie-transform-sdk` 提交 `71c054b05ccde920898277fe9c8e8c2c5a3b8055`（包版本 `0.1.1`）。
+微信小游戏已具备独立的 Config、Shader、UI 三个 WebGL 资源任务、Upload 任务和 `spacetime_template_WeChat_Pkg`。配置位于 `platforms.toml` 的 `[webgl]` 节，含 AppID `wx80c263e85f4203e4`，资源产物写入 `BuildRes_wechat` 并提交到 `spacetime_game_template_res_wechat`。三个 Unity 工程均已引用 `com.qq.weixin.minigame` 本地包消费官方转换 SDK，上游固定为 `minigame-tuanjie-transform-sdk` 提交 `71c054b05ccde920898277fe9c8e8c2c5a3b8055`（包版本 `0.1.1`）。
 
 微信资源 Upload 复用现有 Git CDN、发布状态和 COS 差异发布编排：资源版本目录、比较状态、入口和 COS 前缀统一使用 `wechat/`，新版本只保存新增或变化对象，未变化资源引用历史版本。该任务独立于 Android/iOS 的 Upload 任务和版本序列，不发布到内网 `localpatchserver`。`WeChat_Pkg` 构建、校验、归档 `minigame/` 后调用 `miniprogram-ci` 上传开发版；上传成功不等于提审，体验版设置、提审和正式发布仍由微信公众平台完成。
 
@@ -133,7 +133,7 @@ iOS 打包任务另有默认关闭的布尔参数 `HOTUPDATE_TEST_EMPTY_BASELINE
 
 微信 Pkg 不把 BuildRes 物理文件放入小游戏代码包。脚本先把固定 `BuildRes_wechat` 提交导出到临时目录验证完整性和无符号链接，再在 `client/project/Assets/Resources/Internal/Launch/HotUpdate/` 生成含固定 `packageVersion` 的 `hotupdate.json` 和零字节 `internal_file_list.txt`。Core 的 `InstallWeChat` 从 Resources 读取这两份输入并显式允许空包内清单，首次启动按 `entryUrls` 从 COS 下载全部资源；Android/iOS 继续使用真实包内资源基线，不受影响。
 
-Unity 通过 `Game.Build.WeChatPlayerBuilder.Build` 调用 `com.qq.weixin.minigame` 转换 SDK，输出到 `client/project/Builds/WeChatPkg/minigame`，随后复制到工作区 `out/wechat/minigame` 并清理临时转换目录。校验包括必需文件、`project.config.json` 的 `compileType=game` 与 AppID、禁止文件（`.bank`、`.key`、`.pem`、`.p12`、`.mobileprovision`）、4 MiB 主包上限和 30 MiB 总包上限；`out/wechat/pkg_info.json` 记录代码版本、资源版本与提交、包体大小和上传状态，Jenkins 归档 `out/wechat/minigame/**`、`pkg_info.json` 与 `log/**`。
+Unity 通过 `ST.Core.PlayerBuilder.BuildWeChat` 调用 `com.qq.weixin.minigame` 转换 SDK，输出到 `client/project/Builds/WeChatPkg/minigame`，随后复制到工作区 `out/wechat/minigame` 并清理临时转换目录。校验包括必需文件、`project.config.json` 的 `compileType=game` 与 AppID、禁止文件（`.bank`、`.key`、`.pem`、`.p12`、`.mobileprovision`）、4 MiB 主包上限和 30 MiB 总包上限；`out/wechat/pkg_info.json` 记录代码版本、资源版本与提交、包体大小和上传状态，Jenkins 归档 `out/wechat/minigame/**`、`pkg_info.json` 与 `log/**`。
 
 `UPLOAD_WECHAT=true` 时脚本通过 Node.js 调用官方 `miniprogram-ci` 上传开发版。当前本机准备方式：
 
