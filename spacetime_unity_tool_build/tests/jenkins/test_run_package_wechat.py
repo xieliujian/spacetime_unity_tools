@@ -94,6 +94,33 @@ def test_validate_wechat_package_rejects_main_package_over_limit(tmp_path: Path)
         PACKAGE_WECHAT.validate_wechat_package(minigame, "wx80c263e85f4203e4")
 
 
+def test_unity_export_toggles_debug_mode_and_restores_response_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """微信 Debug 定义 DEBUG_MODE，Release 移除它，导出后恢复原 csc.rsp。"""
+    project = tmp_path / "project"
+    response = project / "Assets" / "csc.rsp"
+    response.parent.mkdir(parents=True)
+    original = "-define:OTHER;DEBUG_MODE\n-unsafe\n"
+    response.write_text(original, encoding="utf-8")
+    seen: list[str] = []
+
+    def fake_run(_command: list[str], _cwd: Path) -> None:
+        """记录 Unity 进程启动时实际可见的响应文件内容。"""
+        seen.append(response.read_text(encoding="utf-8"))
+
+    monkeypatch.setattr(PACKAGE_WECHAT, "_run", fake_run)
+
+    PACKAGE_WECHAT._run_unity_export(["Unity"], tmp_path, project, True)
+    assert response.read_text(encoding="utf-8") == original
+    PACKAGE_WECHAT._run_unity_export(["Unity"], tmp_path, project, False)
+    assert response.read_text(encoding="utf-8") == original
+
+    assert "-define:OTHER\n-unsafe\n-define:DEBUG_MODE\n" == seen[0]
+    assert "-define:OTHER\n-unsafe\n" == seen[1]
+
+
 def test_read_inputs_requires_https_and_fixed_commit(monkeypatch: pytest.MonkeyPatch) -> None:
     """微信热更入口必须为 HTTPS，资源提交必须是完整 SHA。"""
     monkeypatch.setenv("RESOURCE_COMMIT", "a" * 40)

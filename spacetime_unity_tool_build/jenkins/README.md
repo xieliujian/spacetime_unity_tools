@@ -139,6 +139,8 @@ Unity 通过 `ST.Core.PlayerBuilder.BuildWeChat` 调用 `com.qq.weixin.minigame`
 
 微信转换 SDK 的 `loadingPage` 保留官方默认阶段文案和绿色进度条动画，仅隐藏 Unity Logo。启动封面背景使用 `Assets/UI/Internal/Splash/wechat_loading_background.jpg`（1920×886，位于不参与 UI AssetBundle 的闪屏源图目录）；`PlayerBuilder_WeChat` 导出时把该文件原样复制到 `wx-game-kit/images/loading_background.jpg` 并写入运行配置，不采用构建时缩放生成，也不把专用背景放入 `Resources`。主包校验包含该图片；它只是 SDK 启动封面资源，不进入资源热更清单。
 
+微信 Pkg 的 `BUILD_DEBUG` 与 Windows、Android、iOS 使用同一 `DEBUG_MODE` 契约：Debug 导出前临时写入 `client/project/Assets/csc.rsp` 的 `-define:DEBUG_MODE`，启用 GM、调试信息面板及调试日志；Release 导出时临时过滤已有 `DEBUG_MODE`，确保发布包关闭这些能力。Unity 进程结束后恢复原始 `csc.rsp`，不把构建宏留在工作区。
+
 `UPLOAD_WECHAT=true` 时脚本通过 Node.js 调用官方 `miniprogram-ci` 上传开发版。当前本机准备方式：
 
 - Node.js 22.14.0 位于 `/Users/xieliujian/jenkins/tools/node-v22.14.0-darwin-arm64`，已链接为 Jenkins `bin/node`、`bin/npm`、`bin/npx`。
@@ -153,7 +155,7 @@ Unity 通过 `ST.Core.PlayerBuilder.BuildWeChat` 调用 `com.qq.weixin.minigame`
 
 - 源码管理：模板仓库 main，检出到 src，检出阶段不递归子模块
 - 参数：资源与平台打包任务提供各自主开关；Windows、Android、iOS、微信包额外提供默认勾选的 `BUILD_DEBUG`；iOS 包提供默认关闭的 `HOTUPDATE_TEST_EMPTY_BASELINE`；微信 Pkg 提供默认开启的 `UPLOAD_WECHAT`；Android、iOS、微信包不提供资源身份文本参数，由 `package_release.py` 从已发布 CDN 快照解析；Upload 任务提供 `PLATFORM`、`RESOURCE_COMMIT`、`SOURCE_JOB`、`SOURCE_BUILD_NO` 四个文本参数
-- 编译宏：Windows 和 Android 包在 Unity 启动前临时写入 `Assets/csc.rsp`，Debug 包附加 `-define:DEBUG_MODE`，构建后恢复原文件
+- 编译宏：Windows、Android、iOS、微信包在 Unity 启动前临时管理 `Assets/csc.rsp`，Debug 包附加 `-define:DEBUG_MODE`，Release 移除已有定义，构建后恢复原文件
 - 构建命令：chcp 65001、设置 PYTHON_EXE、更新两个子模块、执行本目录的 run_res.py
 - 归档：Config 为 BuildRes/config/**，Shader 为 BuildRes/depend/**、BuildRes/*.txt 与 log/**
 - 构建描述：提取控制台的 [结果] 行；拉取超时用兜底文案

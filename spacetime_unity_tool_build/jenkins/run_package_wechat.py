@@ -26,6 +26,7 @@ BUILD_SRC = MODULE_DIR.parent / "src"
 if str(BUILD_SRC) not in sys.path:
     sys.path.insert(0, str(BUILD_SRC))
 from platform_config import github_git_config_args, load_platform, remote_url_for_host  # noqa: E402
+from package.csc_rsp import debug_define_response_file  # noqa: E402
 from resource_hotupdate.package_inputs import (  # noqa: E402
     validate_entry_url,
     write_hotupdate_runtime_inputs,
@@ -93,6 +94,17 @@ def _run(command: list[str], cwd: Path, extra_env: dict[str, str] | None = None)
     """执行命令并回显可公开的命令行。"""
     print("[run_package_wechat] " + " ".join(command), flush=True)
     subprocess.run(command, cwd=cwd, check=True, env=extra_env)
+
+
+def _run_unity_export(
+    unity_command: list[str],
+    work_root: Path,
+    project_dir: Path,
+    debug_enabled: bool,
+) -> None:
+    """按 Debug/Release 临时配置 DEBUG_MODE 后执行 Unity 导出。"""
+    with debug_define_response_file(project_dir, debug_enabled):
+        _run(unity_command, work_root)
 
 
 def _print_log_tail(log_path: Path) -> None:
@@ -612,7 +624,9 @@ def main() -> int:
             "-BUILD_DEBUG",
             debug_value,
         ]
-        _run(unity_command, root)
+        # 与 Windows、Android、iOS 一致：仅 Debug 导出临时定义 DEBUG_MODE，
+        # Release 导出前移除已有定义，结束后恢复原始 csc.rsp。
+        _run_unity_export(unity_command, root, project_dir, debug_enabled)
 
         converted_minigame = sdk_output / "minigame"
         if not converted_minigame.is_dir():
