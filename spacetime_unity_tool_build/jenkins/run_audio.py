@@ -117,8 +117,8 @@ def main() -> int:
             root,
         )
         upload_handle = None
-        is_mobile_platform = platform in ("android", "ios")
-        if is_mobile_platform:
+        should_notify_upload = platform in ("android", "ios", "webgl")
+        if should_notify_upload:
             upload_handle = notify_upload(
                 BuildPlatform(platform),
                 platform_settings,
@@ -133,7 +133,7 @@ def main() -> int:
         _report("失败：音效打包，资源已推送但触发 Upload 失败")
         return 1
 
-    upload_text = "，已触发 Upload" if is_mobile_platform and upload_handle is not None else ""
+    upload_text = "，已触发 Upload" if should_notify_upload and upload_handle is not None else ""
     _report("成功：音效打包" + upload_text)
     return 0
 

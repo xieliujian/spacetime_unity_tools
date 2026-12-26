@@ -28,22 +28,22 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 
 - `Android`：包含 `spacetime_template_Android_Res_Audio`、`spacetime_template_Android_Res_Config`、`spacetime_template_Android_Res_Shader`、`spacetime_template_Android_Res_UI`、`spacetime_template_Android_Res_Upload`、`spacetime_template_Android_Pkg`。
 - `iOS`：包含 `spacetime_template_iOS_Res_Audio`、`spacetime_template_iOS_Res_Config`、`spacetime_template_iOS_Res_Shader`、`spacetime_template_iOS_Res_UI`、`spacetime_template_iOS_Res_Upload`、`spacetime_template_iOS_Pkg`。
-- `WeChat`：包含 `spacetime_template_WeChat_Res_Config`、`spacetime_template_WeChat_Res_Shader`、`spacetime_template_WeChat_Res_UI`、`spacetime_template_WeChat_Res_Upload`、`spacetime_template_WeChat_Pkg`；资源任务按 `-resourcePlatform webgl` 构建独立 WebGL 资源，Pkg 构建转换小游戏并上传开发版；FMOD 暂不接入，因此没有 Audio 任务。
+- `WeChat`：包含 `spacetime_template_WeChat_Res_Audio`、`spacetime_template_WeChat_Res_Config`、`spacetime_template_WeChat_Res_Shader`、`spacetime_template_WeChat_Res_UI`、`spacetime_template_WeChat_Res_Upload`、`spacetime_template_WeChat_Pkg`；资源任务按 `-resourcePlatform webgl` 构建独立 WebGL 资源，Audio 把 `Build/Web` 下的 FMOD 银行同步到微信资源仓库，Pkg 构建转换小游戏并上传开发版。
 
 ## 微信小游戏准备状态
 
-微信小游戏已具备独立的 Config、Shader、UI 三个 WebGL 资源任务、Upload 任务和 `spacetime_template_WeChat_Pkg`。配置位于 `platforms.toml` 的 `[webgl]` 节，含 AppID `wx80c263e85f4203e4`，资源产物写入 `BuildRes_wechat` 并提交到 `spacetime_game_template_res_wechat`。三个 Unity 工程均已引用 `com.qq.weixin.minigame` 本地包消费官方转换 SDK，上游固定为 `minigame-tuanjie-transform-sdk` 提交 `71c054b05ccde920898277fe9c8e8c2c5a3b8055`（包版本 `0.1.1`）。
+微信小游戏已具备独立的 Audio、Config、Shader、UI 四个 WebGL 资源任务、Upload 任务和 `spacetime_template_WeChat_Pkg`。配置位于 `platforms.toml` 的 `[webgl]` 节，含 AppID `wx80c263e85f4203e4`，资源产物写入 `BuildRes_wechat` 并提交到 `spacetime_game_template_res_wechat`。三个 Unity 工程均已引用 `com.qq.weixin.minigame` 本地包消费官方转换 SDK，上游固定为 `minigame-tuanjie-transform-sdk` 提交 `71c054b05ccde920898277fe9c8e8c2c5a3b8055`（包版本 `0.1.1`）。
 
 微信资源 Upload 复用现有 Git CDN、发布状态和 COS 差异发布编排：资源版本目录、比较状态、入口和 COS 前缀统一使用 `wechat/`，新版本只保存新增或变化对象，未变化资源引用历史版本。该任务独立于 Android/iOS 的 Upload 任务和版本序列，不发布到内网 `localpatchserver`。`WeChat_Pkg` 构建、校验、归档 `minigame/` 后调用 `miniprogram-ci` 上传开发版；上传成功不等于提审，体验版设置、提审和正式发布仍由微信公众平台完成。
 
-微信 Config、Shader、UI 三个资源任务成功提交并推送 `BuildRes_wechat` 后，会自动触发 `spacetime_template_WeChat_Res_Upload`，传入当前完整 `RESOURCE_COMMIT`、`PLATFORM=webgl` 与来源构建身份。上传任务分配微信独立版本并同步 Git CDN、发布状态仓库和 COS；后续 Pkg 从该已发布快照读取资源身份。`UPLOAD_WECHAT` 只控制代码包上传开发版，与资源自动 Upload 相互独立。
+微信 Audio、Config、Shader、UI 四个资源任务成功提交并推送 `BuildRes_wechat` 后，会自动触发 `spacetime_template_WeChat_Res_Upload`，传入当前完整 `RESOURCE_COMMIT`、`PLATFORM=webgl` 与来源构建身份。上传任务分配微信独立版本并同步 Git CDN、发布状态仓库和 COS；后续 Pkg 从该已发布快照读取资源身份。`UPLOAD_WECHAT` 只控制代码包上传开发版，与资源自动 Upload 相互独立。
 
 ## 脚本分工
 
 | 文件 | 作用 |
 | --- | --- |
 | run_res.py | Jenkins 构建入口：更新子模块，按参数调 package_res.py，Android、iOS、微信 WebGL 成功后触发 Upload |
-| run_audio.py | 把 FMOD 银行同步到资源仓库，移动端成功后触发 Upload |
+| run_audio.py | 把 FMOD 银行同步到资源仓库，Android、iOS、微信成功后触发对应 Upload |
 | auto_upload.py | 读取资源仓库 HEAD，通过 Jenkins REST 触发配置的 Upload 任务 |
 | run_upload_res.py | Android、iOS、微信 WebGL Upload 入口：校验固定提交与来源，发布 CDN、比较状态与 COS |
 | run_package_win.py | 构建 Windows 玩家包并提交发布仓库 |
@@ -91,7 +91,7 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 | `webgl` | `spacetime_game_template_res_wechat` | 工作区 `BuildRes_wechat` |
 
 构建命令用 `RES_PLATFORM` 选择平台，新增平台时在 TOML 里加一节同名配置即可。
-Android 与 iOS 音效都取 `client/art/fmod/default/Build/Mobile`，FMOD Studio 的移动平台银行导出到这里，缺失时任务直接报失败。
+Android 与 iOS 音效都取 `client/art/fmod/default/Build/Mobile`，微信音效取 `client/art/fmod/default/Build/Web`；这些目录分别对应 FMOD Studio 的移动端和 WebGL 银行导出，缺失时任务直接报失败。
 
 ## 资源热更 Upload
 

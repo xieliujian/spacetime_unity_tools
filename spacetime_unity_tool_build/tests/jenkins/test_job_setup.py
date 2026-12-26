@@ -52,13 +52,14 @@ def test_android_and_ios_presets_and_views_are_complete() -> None:
     assert "spacetime_template_iOS_Res_Upload" in ios_jobs
 
 
-def test_wechat_jobs_use_webgl_target_without_audio() -> None:
-    """微信提供三个 WebGL 资源任务、差异 Upload 和 Pkg，不包含音频任务。"""
+def test_wechat_jobs_use_webgl_target_with_audio() -> None:
+    """微信提供 Audio 在内的完整任务，并全部归入 WeChat 视图。"""
     wechat_jobs = [
         JOB_SETUP.PRESETS[name]["job"] for name in JOB_SETUP.select_presets("webgl")
     ]
 
     assert wechat_jobs == [
+        "spacetime_template_WeChat_Res_Audio",
         "spacetime_template_WeChat_Res_Config",
         "spacetime_template_WeChat_Res_Shader",
         "spacetime_template_WeChat_Res_UI",
@@ -66,7 +67,19 @@ def test_wechat_jobs_use_webgl_target_without_audio() -> None:
         "spacetime_template_WeChat_Pkg",
     ]
     assert set(wechat_jobs) == set(JOB_SETUP.VIEWS["WeChat"])
-    assert not any("Audio" in job_name for job_name in wechat_jobs)
+
+
+def test_wechat_audio_job_packages_web_banks_into_wechat_resources() -> None:
+    """微信音效任务使用 WebGL 平台、音效入口和独立资源目录。"""
+    xml = JOB_SETUP.build_job_xml(
+        JOB_SETUP.PRESETS["wechat_audio"], "/Users/example/python3", "auto", "macos"
+    )
+
+    assert "<hudson.tasks.Shell>" in xml
+    assert "export RES_PLATFORM=webgl" in xml
+    assert "<name>BUILD_AUDIO</name>" in xml
+    assert "<artifacts>BuildRes_wechat/audio/**, log/**</artifacts>" in xml
+    assert JOB_SETUP.AUDIO_ENTRY_SCRIPT in xml
 
 
 def test_wechat_resource_job_builds_webgl_resources_on_posix() -> None:
@@ -320,6 +333,7 @@ def test_platform_toml_contains_independent_webgl_resource_settings() -> None:
     assert webgl["label"] == "微信小游戏"
     assert webgl["resource_repo"].endswith("spacetime_game_template_res_wechat.git")
     assert webgl["resource_dir"] == "BuildRes_wechat"
+    assert webgl["audio_source"] == "client/art/fmod/default/Build/Web"
     assert webgl["build_target"] == "WebGL"
     assert webgl["appid"] == "wx80c263e85f4203e4"
     assert webgl["upload_job"] == "spacetime_template_WeChat_Res_Upload"

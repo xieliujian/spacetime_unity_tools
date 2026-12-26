@@ -180,6 +180,14 @@ PRESETS: dict[str, dict[str, object]] = {
         "kind": "ios",
         "platform": "ios",
     },
+    "wechat_audio": {
+        "job": "spacetime_template_WeChat_Res_Audio",
+        "description": "微信小游戏音效打包：把 Build/Web 下的 FMOD 银行同步到独立微信资源仓库。",
+        "parameter": ("BUILD_AUDIO", "打包音效"),
+        "artifacts": "BuildRes_wechat/audio/**, log/**",
+        "kind": "audio",
+        "platform": "webgl",
+    },
     "wechat_config": {
         "job": "spacetime_template_WeChat_Res_Config",
         "description": "微信小游戏配置打包：按 WebGL 目标打配表并提交独立微信资源仓库。",
@@ -262,6 +270,7 @@ VIEWS = {
         "spacetime_template_iOS_Pkg",
     ),
     "WeChat": (
+        "spacetime_template_WeChat_Res_Audio",
         "spacetime_template_WeChat_Res_Config",
         "spacetime_template_WeChat_Res_Shader",
         "spacetime_template_WeChat_Res_UI",

@@ -79,7 +79,7 @@ appid = "wx80c263e85f4203e4"
 resource_repo = "https://github.com/xieliujian/spacetime_game_template_res_wechat.git"
 # 工作区里克隆 WebGL 资源仓库的目录名，不与 Android、iOS、Windows 混用
 resource_dir = "BuildRes_wechat"
-# FMOD 暂不接入微信小游戏；保留平台必填字段并指向未来 Web/HTML5 Bank 目录
+# FMOD Studio 的 WebGL 平台银行导出目录，微信音效任务同步这里
 audio_source = "client/art/fmod/default/Build/Web"
 # 资源构建器的独立 WebGL 目标
 build_target = "WebGL"

@@ -423,6 +423,55 @@ def test_run_audio_triggers_ios_upload_after_successful_sync(
     ]
 
 
+def test_run_audio_triggers_wechat_upload_after_successful_sync(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """验证微信 Web 音效推送成功后按 webgl 平台通知微信 Upload。"""
+    root = tmp_path / "template"
+    audio_root = root / "client/art/fmod/default/Build/Web"
+    audio_root.mkdir(parents=True)
+    (audio_root / "UI_01.bank").write_bytes(b"bank")
+    tool_entry = tmp_path / "package_audio.py"
+    tool_entry.write_text("# tool", encoding="utf-8")
+    settings = {
+        "resource_repo": "https://github.com/example/res_wechat.git",
+        "resource_dir": "BuildRes_wechat",
+        "audio_source": "client/art/fmod/default/Build/Web",
+        "upload_job": "spacetime_template_WeChat_Res_Upload",
+    }
+    commands: list[list[str]] = []
+    notifications: list[tuple[BuildPlatform, dict[str, str], Path]] = []
+
+    monkeypatch.setattr(RUN_AUDIO, "_find_template_root", lambda _start: root)
+    monkeypatch.setattr(RUN_AUDIO, "TOOL_ENTRY", tool_entry)
+    monkeypatch.setattr(RUN_AUDIO, "resolve_platform_name", lambda: "webgl")
+    monkeypatch.setattr(RUN_AUDIO, "load_platform", lambda _name: settings)
+    monkeypatch.setattr(RUN_AUDIO, "remote_url_for_host", lambda url: url)
+    monkeypatch.setattr(RUN_AUDIO, "_run", lambda command, _cwd: commands.append(command))
+    monkeypatch.setenv("BUILD_AUDIO", "true")
+
+    def fake_notify(
+        platform: BuildPlatform,
+        platform_settings: dict[str, str],
+        repo_dir: Path,
+    ) -> CiJobHandle:
+        """记录微信音效完成后调用的自动 Upload 参数。"""
+        notifications.append((platform, dict(platform_settings), repo_dir))
+        return CiJobHandle(platform_settings["upload_job"], "6")
+
+    monkeypatch.setattr(RUN_AUDIO, "notify_upload", fake_notify)
+
+    assert RUN_AUDIO.main() == 0
+    assert len(commands) == 2
+    assert notifications == [
+        (BuildPlatform.WEBGL, settings, root.parent / "BuildRes_wechat")
+    ]
+    output = capsys.readouterr().out
+    assert "[结果] 成功：音效打包，已触发 Upload" in output
+
+
 def test_run_upload_script_prints_structured_audit_description(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
