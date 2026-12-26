@@ -135,6 +135,8 @@ iOS 打包任务另有默认关闭的布尔参数 `HOTUPDATE_TEST_EMPTY_BASELINE
 
 Unity 通过 `ST.Core.PlayerBuilder.BuildWeChat` 调用 `com.qq.weixin.minigame` 转换 SDK，输出到 `client/project/Builds/WeChatPkg/minigame`，随后复制到工作区 `out/wechat/minigame` 并清理临时转换目录。校验包括必需文件、`project.config.json` 的 `compileType=game` 与 AppID、禁止文件（`.bank`、`.key`、`.pem`、`.p12`、`.mobileprovision`）、4 MiB 主包上限和 30 MiB 总包上限；`out/wechat/pkg_info.json` 记录代码版本、资源版本与提交、包体大小和上传状态，Jenkins 归档 `out/wechat/minigame/**`、`pkg_info.json` 与 `log/**`。
 
+微信转换 SDK 的 `loadingPage` 保留官方默认阶段文案和绿色进度条动画，仅隐藏 Unity Logo。启动封面背景使用 `Assets/UI/Internal/Splash/wechat_loading_background.jpg`（1920×886，位于不参与 UI AssetBundle 的闪屏源图目录）；`PlayerBuilder_WeChat` 导出时把该文件原样复制到 `wx-game-kit/images/loading_background.jpg` 并写入运行配置，不采用构建时缩放生成，也不把专用背景放入 `Resources`。主包校验包含该图片；它只是 SDK 启动封面资源，不进入资源热更清单。
+
 `UPLOAD_WECHAT=true` 时脚本通过 Node.js 调用官方 `miniprogram-ci` 上传开发版。当前本机准备方式：
 
 - Node.js 22.14.0 位于 `/Users/xieliujian/jenkins/tools/node-v22.14.0-darwin-arm64`，已链接为 Jenkins `bin/node`、`bin/npm`、`bin/npx`。
