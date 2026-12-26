@@ -29,9 +29,9 @@ Android、iOS、Windows、IL2CPP/SDK、分支、美术辅助和端到端迁移�
 
 ## 配置打包（本地与 Jenkins）
 
-package_config.py 调用同级的 spacetime_unity_tool_table 导出 txt 与 STBL bytes，经 config 任务提交本地 CAS 后落盘；默认只产出表文件，加 --write-manifest 时才额外写出清单。
+src/package_config.py 调用同级的 spacetime_unity_tool_table 导出 txt 与 STBL bytes，经 config 任务提交本地 CAS 后落盘；默认只产出表文件，加 --write-manifest 时才额外写出清单。
 
-    python package_config.py --input ..\\..\\design\\table --output ..\\..\\client\\project\\BuildRes\\config
+    python src/package_config.py --input ..\\..\\design\\table --output ..\\..\\client\\project\\BuildRes\\config
 
 参数：
 
@@ -44,7 +44,7 @@ package_config.py 调用同级的 spacetime_unity_tool_table 导出 txt 与 STBL
 
 Jenkins 直接调用：
 
-    python client/spacetime_unity_tools/spacetime_unity_tool_build/package_config.py --input design/table --output client/project/BuildRes/config
+    python client/spacetime_unity_tools/spacetime_unity_tool_build/src/package_config.py --input design/table --output client/project/BuildRes/config
 
 登录区服列表由 `design/table/login_server.xlsx` 维护，生成 `config/login_server.txt` 与 `.bytes`。该表在启动阶段通过 `TableModule` 加载，并随资源热更重载；不再作为 `Assets/UI` 下的 JSON 或 UI Bundle 资源维护。
 

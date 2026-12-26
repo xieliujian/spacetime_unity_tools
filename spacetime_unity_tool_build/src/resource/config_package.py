@@ -1,7 +1,7 @@
 """配置打包编排：运行 config 任务并把产物落到输出目录。
 
 本模块把表工具转换器、config 任务、本地 CAS 和落盘串成一条可执行链路。
-Jenkins 通过仓库根目录的 package_config.py 调用，也可以直接执行本模块的 main。
+Jenkins 通过 src/package_config.py 调用，也可以直接执行本模块的 main。
 """
 
 from __future__ import annotations

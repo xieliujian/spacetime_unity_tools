@@ -34,7 +34,7 @@ SUBMODULES = (
     "client/spacetime_unity_tools",
     "client/spacetime_unity_packages",
 )
-TOOL_ENTRY = MODULE_DIR.parent / "package_res.py"
+TOOL_ENTRY = MODULE_DIR.parent / "src" / "package_res.py"
 TASKS = (
     ("BUILD_CONFIG", "config", "配置打包"),
     ("BUILD_SHADER", "shader", "Shader 打包"),

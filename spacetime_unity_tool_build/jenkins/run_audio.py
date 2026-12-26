@@ -32,7 +32,7 @@ SUBMODULES = (
     "client/spacetime_unity_tools",
     "client/spacetime_unity_packages",
 )
-TOOL_ENTRY = MODULE_DIR.parent / "package_audio.py"
+TOOL_ENTRY = MODULE_DIR.parent / "src" / "package_audio.py"
 TRUE_VALUES = {"1", "true", "yes", "on"}
 
 

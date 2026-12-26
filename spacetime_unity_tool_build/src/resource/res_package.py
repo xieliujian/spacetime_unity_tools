@@ -1,7 +1,7 @@
 """资源打包编排入口：按参数运行配置与 Shader 打包。
 
 Jenkins 通过布尔参数 BUILD_CONFIG、BUILD_SHADER 选择任务，Python 只做入口与顺序编排，
-具体打包仍由 package_config.py 与 package_shader.py 完成。
+具体打包仍由 src/package_config.py 与 src/package_shader.py 完成。
 """
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
         if should_build_config:
             print("[package_res] stage=config")
             _run(
-                TOOL_DIR / "package_config.py",
+                TOOL_DIR / "src" / "package_config.py",
                 ["--input", args.input, "--platform", args.platform, *shared],
             )
 
@@ -121,12 +121,12 @@ def main(argv: list[str] | None = None) -> int:
             ]
             if _should_clear_shader_cache(args.clear_cache):
                 shader_args.append("--clear-cache")
-            _run(TOOL_DIR / "package_shader.py", shader_args)
+            _run(TOOL_DIR / "src" / "package_shader.py", shader_args)
 
         if should_build_ui:
             print("[package_res] stage=ui")
             _run(
-                TOOL_DIR / "package_ui.py",
+                TOOL_DIR / "src" / "package_ui.py",
                 ["--project", args.ui_project, "--platform", args.platform, *shared],
             )
     except subprocess.CalledProcessError as error:
