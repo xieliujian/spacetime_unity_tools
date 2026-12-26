@@ -5,7 +5,8 @@ Jenkins 构建步骤：
     git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive client/spacetime_unity_tools client/spacetime_unity_packages
     python client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_res.py
 
-由 BUILD_CONFIG、BUILD_SHADER、BUILD_UI 参数决定执行哪些任务。
+由 BUILD_CONFIG、BUILD_SHADER、BUILD_UI 参数决定执行哪些任务；Android、iOS、微信
+WebGL 资源推送成功后自动触发对应平台的 Upload 任务。
 UI 打包使用 client/art/ui 工程，预制体通过 Assets/EmptyScript 的占位脚本绑定面板组件。
 RES_PLATFORM 决定使用 config/platforms.json 里的哪套平台配置。
 """
@@ -39,6 +40,8 @@ TASKS = (
     ("BUILD_SHADER", "shader", "Shader 打包"),
     ("BUILD_UI", "ui", "UI 打包"),
 )
+# 这些平台的资源任务成功后自动触发对应 Upload；微信 WebGL 使用独立 wechat/ 版本序列。
+AUTO_UPLOAD_PLATFORMS = frozenset({"android", "ios", "webgl"})
 TABLE_INPUT = "design/table"
 GAME_PROJECT = "client/project"
 UI_PROJECT = "client/art/ui"
@@ -101,6 +104,7 @@ def main() -> int:
 
     task_labels = [label for _, label in selected]
     task_flags = ["--" + flag for flag, _ in selected]
+    should_trigger_upload = False
 
     try:
         git_command = ["git", *github_git_config_args()]
@@ -135,8 +139,8 @@ def main() -> int:
         ]
         _run(command, root)
         upload_handle = None
-        is_mobile_platform = platform in ("android", "ios")
-        if is_mobile_platform:
+        should_trigger_upload = platform in AUTO_UPLOAD_PLATFORMS
+        if should_trigger_upload:
             upload_handle = notify_upload(
                 BuildPlatform(platform),
                 platform_settings,
@@ -151,7 +155,7 @@ def main() -> int:
         _report("失败：" + "、".join(task_labels) + "，资源已推送但触发 Upload 失败")
         return 1
 
-    upload_text = "，已触发 Upload" if is_mobile_platform and upload_handle is not None else ""
+    upload_text = "，已触发 Upload" if should_trigger_upload and upload_handle is not None else ""
     _report("成功：" + "、".join(task_labels) + upload_text)
     return 0
 

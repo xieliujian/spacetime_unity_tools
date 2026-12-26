@@ -1,4 +1,4 @@
-"""Jenkins Android/iOS 资源 Upload 入口。
+"""Jenkins Android、iOS 与微信 WebGL 资源 Upload 入口。
 
 脚本从 Jenkins 参数读取固定 ``RESOURCE_COMMIT`` 与 Source 身份，从平台配置读取
 BuildRes、CDN、发布状态仓库及分支，然后调用已实现的 Git 完整发布编排。自动任务必须
@@ -74,7 +74,7 @@ def _workspace_root(template_root: Path) -> Path:
 
 
 def main() -> int:
-    """解析 Jenkins 环境并执行一次 Android 或 iOS 资源发布。"""
+    """解析 Jenkins 环境并执行一次 Android、iOS 或微信 WebGL 资源发布。"""
     template_root = _find_template_root(MODULE_DIR)
     if template_root is None:
         print(f"[run_upload_res] 找不到模板仓库根目录，当前脚本位于 {MODULE_DIR}", file=sys.stderr)

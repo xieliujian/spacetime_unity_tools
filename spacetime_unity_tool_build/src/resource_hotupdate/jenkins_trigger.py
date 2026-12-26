@@ -48,7 +48,7 @@ def build_upload_trigger_request(
     """构造自动 Upload 参数化任务请求。
 
     参数：
-        platform: Android 或 iOS。
+        platform: Android、iOS 或微信 WebGL。
         resource_commit: 完整小写 BuildRes Git 提交 SHA。
         source_job: 触发 Upload 的资源构建任务名。
         source_build_no: 触发 Upload 的资源构建号。
@@ -58,13 +58,13 @@ def build_upload_trigger_request(
         含固定四个结构化参数和确定性幂等键的 ``CiJobRequest``。
 
     异常：
-        Windows、非法提交、构建号非正 Int32 或任务名非法时抛出异常。
+        其他平台、非法提交、构建号非正 Int32 或任务名非法时抛出异常。
 
     约束与副作用：
         纯内存构造，不访问 Jenkins；``BUILD_DEC`` 不参与请求身份。
     """
-    if platform not in (BuildPlatform.ANDROID, BuildPlatform.IOS):
-        raise ValueError("自动 Upload 只支持 Android、iOS")
+    if platform not in (BuildPlatform.ANDROID, BuildPlatform.IOS, BuildPlatform.WEBGL):
+        raise ValueError("自动 Upload 只支持 Android、iOS、微信 WebGL")
     commit = _validate_single_line(resource_commit, field_name="RESOURCE_COMMIT")
     if _GIT_COMMIT_PATTERN.fullmatch(commit) is None:
         raise ValueError("RESOURCE_COMMIT 必须是完整小写 Git 提交 SHA")

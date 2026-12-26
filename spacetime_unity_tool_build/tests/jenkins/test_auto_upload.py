@@ -130,6 +130,38 @@ def test_notify_upload_triggers_configured_job_with_current_resource_commit(
     )
 
 
+def test_notify_upload_triggers_wechat_upload_with_current_resource_commit(
+    tmp_path: Path,
+) -> None:
+    """验证微信 WebGL 自动触发传递独立 Upload 任务、平台名、提交与来源身份。"""
+    repo = tmp_path / "BuildRes_wechat"
+    repo.mkdir()
+    commit = _git_commit(repo)
+    client = _TriggerClient()
+    environment = {
+        "JENKINS_URL": "http://127.0.0.1:8080",
+        "JOB_NAME": "spacetime_template_WeChat_Res_Shader",
+        "BUILD_NUMBER": "73",
+    }
+
+    handle = AUTO_UPLOAD.notify_upload(
+        BuildPlatform.WEBGL,
+        {"upload_job": "spacetime_template_WeChat_Res_Upload"},
+        repo,
+        environ=environment,
+        client=client,
+    )
+
+    assert handle == CiJobHandle("spacetime_template_WeChat_Res_Upload", "71")
+    assert len(client.requests) == 1
+    assert client.requests[0].parameters == (
+        ("PLATFORM", "webgl"),
+        ("RESOURCE_COMMIT", commit),
+        ("SOURCE_JOB", "spacetime_template_WeChat_Res_Shader"),
+        ("SOURCE_BUILD_NO", "73"),
+    )
+
+
 def test_notify_upload_skips_local_run_and_rejects_partial_jenkins_environment(
     tmp_path: Path,
 ) -> None:
@@ -278,6 +310,51 @@ def test_run_res_triggers_android_upload_after_successful_push(
     assert notifications == [
         (BuildPlatform.ANDROID, settings, root.parent / "BuildRes_android")
     ]
+
+
+def test_run_res_triggers_wechat_upload_after_successful_push(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """验证微信 WebGL 资源打包推送成功后立即通知微信专用 Upload。"""
+    root = tmp_path / "template"
+    tool_entry = tmp_path / "package_res.py"
+    tool_entry.write_text("# tool", encoding="utf-8")
+    settings = {
+        "resource_repo": "https://github.com/example/res_wechat.git",
+        "resource_dir": "BuildRes_wechat",
+        "upload_job": "spacetime_template_WeChat_Res_Upload",
+    }
+    commands: list[list[str]] = []
+    notifications: list[tuple[BuildPlatform, dict[str, str], Path]] = []
+
+    monkeypatch.setattr(RUN_RES, "_find_template_root", lambda _start: root)
+    monkeypatch.setattr(RUN_RES, "TOOL_ENTRY", tool_entry)
+    monkeypatch.setattr(RUN_RES, "resolve_platform_name", lambda: "webgl")
+    monkeypatch.setattr(RUN_RES, "load_platform", lambda _name: settings)
+    monkeypatch.setattr(RUN_RES, "remote_url_for_host", lambda url: url)
+    monkeypatch.setattr(RUN_RES, "_selected_tasks", lambda: [("shader", "Shader 打包")])
+    monkeypatch.setattr(RUN_RES, "_run", lambda command, _cwd: commands.append(command))
+
+    def fake_notify(
+        platform: BuildPlatform,
+        platform_settings: dict[str, str],
+        repo_dir: Path,
+    ) -> CiJobHandle:
+        """记录微信资源完成后调用的自动 Upload 参数。"""
+        notifications.append((platform, dict(platform_settings), repo_dir))
+        return CiJobHandle(platform_settings["upload_job"], "73")
+
+    monkeypatch.setattr(RUN_RES, "notify_upload", fake_notify)
+
+    assert RUN_RES.main() == 0
+    assert len(commands) == 2
+    assert notifications == [
+        (BuildPlatform.WEBGL, settings, root.parent / "BuildRes_wechat")
+    ]
+    output = capsys.readouterr().out
+    assert "[结果] 成功：Shader 打包，已触发 Upload" in output
 
 
 def test_run_audio_triggers_ios_upload_after_successful_sync(

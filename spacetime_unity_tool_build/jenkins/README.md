@@ -36,14 +36,16 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 
 微信资源 Upload 复用现有 Git CDN、发布状态和 COS 差异发布编排：资源版本目录、比较状态、入口和 COS 前缀统一使用 `wechat/`，新版本只保存新增或变化对象，未变化资源引用历史版本。该任务独立于 Android/iOS 的 Upload 任务和版本序列，不发布到内网 `localpatchserver`。`WeChat_Pkg` 构建、校验、归档 `minigame/` 后调用 `miniprogram-ci` 上传开发版；上传成功不等于提审，体验版设置、提审和正式发布仍由微信公众平台完成。
 
+微信 Config、Shader、UI 三个资源任务成功提交并推送 `BuildRes_wechat` 后，会自动触发 `spacetime_template_WeChat_Res_Upload`，传入当前完整 `RESOURCE_COMMIT`、`PLATFORM=webgl` 与来源构建身份。上传任务分配微信独立版本并同步 Git CDN、发布状态仓库和 COS；后续 Pkg 从该已发布快照读取资源身份。`UPLOAD_WECHAT` 只控制代码包上传开发版，与资源自动 Upload 相互独立。
+
 ## 脚本分工
 
 | 文件 | 作用 |
 | --- | --- |
-| run_res.py | Jenkins 构建入口：更新子模块，按参数调 package_res.py，移动端成功后触发 Upload |
+| run_res.py | Jenkins 构建入口：更新子模块，按参数调 package_res.py，Android、iOS、微信 WebGL 成功后触发 Upload |
 | run_audio.py | 把 FMOD 银行同步到资源仓库，移动端成功后触发 Upload |
 | auto_upload.py | 读取资源仓库 HEAD，通过 Jenkins REST 触发配置的 Upload 任务 |
-| run_upload_res.py | Android/iOS Upload 入口：校验固定提交与来源，发布 CDN 和比较状态 |
+| run_upload_res.py | Android、iOS、微信 WebGL Upload 入口：校验固定提交与来源，发布 CDN、比较状态与 COS |
 | run_package_win.py | 构建 Windows 玩家包并提交发布仓库 |
 | run_package_android.py | 导出 Android Gradle 工程，用 gradle assembleRelease 出 APK 并发布下载站 |
 | run_package_ios.py | 在 macOS 导出 Unity Xcode 工程，用 xcodebuild 生成 IPA 并发布下载站 |
@@ -91,9 +93,9 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 构建命令用 `RES_PLATFORM` 选择平台，新增平台时在 TOML 里加一节同名配置即可。
 Android 与 iOS 音效都取 `client/art/fmod/default/Build/Mobile`，FMOD Studio 的移动平台银行导出到这里，缺失时任务直接报失败。
 
-## 移动端资源热更 Upload
+## 资源热更 Upload
 
-Android、iOS 各有一个 Upload 任务，均关闭 Jenkins 并发构建。资源打包任务成功推送后，`auto_upload.py` 会把资源仓库当前 HEAD 作为 `RESOURCE_COMMIT`，连同 `PLATFORM`、`SOURCE_JOB`、`SOURCE_BUILD_NO` 触发对应 Upload 任务。手动执行时，`SOURCE_JOB` 与 `SOURCE_BUILD_NO` 留空，但必须填写完整的 `RESOURCE_COMMIT`。构建历史使用绿色 `✅ UI#1119`、`✅ Config#2` 或红色 `❌` 来源标记，把模块构建号放在最前面；Jenkins 当前为纯文本描述格式，因此这些标记不依赖 HTML 或全局渲染设置。完整任务名、构建号、提交和版本仍同时写入 `release.json`、控制台结构化摘要和详情描述。
+Android、iOS、微信 WebGL 各有一个 Upload 任务，均关闭 Jenkins 并发构建。资源打包任务成功推送后，`auto_upload.py` 会把资源仓库当前 HEAD 作为 `RESOURCE_COMMIT`，连同 `PLATFORM`、`SOURCE_JOB`、`SOURCE_BUILD_NO` 触发对应 Upload 任务。手动执行时，`SOURCE_JOB` 与 `SOURCE_BUILD_NO` 留空，但必须填写完整的 `RESOURCE_COMMIT`。构建历史使用绿色 `✅ UI#1119`、`✅ Config#2` 或红色 `❌` 来源标记，把模块构建号放在最前面；Jenkins 当前为纯文本描述格式，因此这些标记不依赖 HTML 或全局渲染设置。完整任务名、构建号、提交和版本仍同时写入 `release.json`、控制台结构化摘要和详情描述。
 
 Upload 任务从 `platforms.toml` 读取 BuildRes、CDN、发布状态仓库及分支，先校验 CDN 活动版本，再生成只含新增或变化对象的 `version_N` 目录和引用历史版本的完整清单。Jenkins 描述和控制台会输出平台、`FileListNo`、BuildRes 提交、Source 与 Upload 任务/构建号。
 
