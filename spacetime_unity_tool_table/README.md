@@ -66,7 +66,7 @@ python main.py -i <xlsx目录> -f code --csharp-out <C#目录> --go-out <Go目�
 
 | 参数 | 说明 | 默认值 |
 |------|------|--------|
-| `-i, --input` | 输入目录或单个 xlsx 文件 | 必填（数据/代码模式） |
+| `-i, --input` | 输入目录（递归扫描子目录）或单个 xlsx 文件 | 必填（数据/代码模式） |
 | `-o, --output` | 数据输出目录 | 数据模式必填 |
 | `-f, --format` | 输出格式：`bin` / `txt` / `lua` / `code` | 必填 |
 | `-t, --target` | 导出目标：`client` / `server` / `all` | `client` |
@@ -77,6 +77,9 @@ python main.py -i <xlsx目录> -f code --csharp-out <C#目录> --go-out <Go目�
 | `--go-runtime-out` | Go 运行时库输出目录 | code 模式可选 |
 | `--tmpl` | 模板目录 | 脚本同级 `templates/` |
 | `-v, --verbose` | 输出详细日志 | 关闭 |
+
+> `-i` 传入目录时会递归扫描其下所有子目录里的 `*.xlsx`（跳过 `~$` 临时文件和 `.` 开头的隐藏目录）。
+> 数据与代码仍按文件名平铺输出，不同子目录下不能出现同名表（文件名相同）；出现重名时工具会报「配表文件名冲突」并返回失败。
 
 ## Excel 表格规范
 

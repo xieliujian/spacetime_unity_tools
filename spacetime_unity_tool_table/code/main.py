@@ -20,7 +20,6 @@
 from __future__ import annotations
 
 import argparse
-import glob
 import logging
 import os
 import sys
@@ -85,7 +84,7 @@ def _parse_target(target_str: str) -> ExportTarget:
 # ---------------------------------------------------------------------------
 
 def _collect_xlsx_files(input_path: str) -> list[str]:
-    """收集输入路径下的所有 xlsx 文件（跳过临时文件）。"""
+    """递归收集输入路径下的所有 xlsx 文件（跳过临时文件与隐藏目录）。"""
     if os.path.isfile(input_path):
         return [input_path]
 
@@ -93,8 +92,30 @@ def _collect_xlsx_files(input_path: str) -> list[str]:
         logger.error("输入路径不存在: %s", input_path)
         return []
 
-    files = glob.glob(os.path.join(input_path, "*.xlsx"))
-    return [f for f in files if not os.path.basename(f).startswith("~$")]
+    files: list[str] = []
+    for dir_path, dir_names, file_names in os.walk(input_path):
+        # 跳过隐藏目录（如 .git、.tmp），并保持遍历顺序稳定。
+        dir_names[:] = sorted(name for name in dir_names if not name.startswith("."))
+        for file_name in sorted(file_names):
+            lower_name = file_name.lower()
+            if lower_name.startswith("~$") or not lower_name.endswith(".xlsx"):
+                continue
+            files.append(os.path.join(dir_path, file_name))
+    return files
+
+
+def _find_duplicate_table_names(xlsx_files: list[str]) -> dict[str, list[str]]:
+    """按表名（文件名去扩展名）分组，返回存在同名冲突的映射。"""
+    grouped: dict[str, list[str]] = {}
+    for file_path in xlsx_files:
+        table_name = os.path.splitext(os.path.basename(file_path))[0]
+        grouped.setdefault(table_name, []).append(file_path)
+
+    duplicates: dict[str, list[str]] = {}
+    for table_name, paths in grouped.items():
+        if len(paths) > 1:
+            duplicates[table_name] = paths
+    return duplicates
 
 
 def _process_data(file_path: str, args, config: Config) -> None:
@@ -236,6 +257,16 @@ def main() -> int:
     if not xlsx_files:
         logger.warning("未找到任何 xlsx 文件: %s", args.input)
         return 0
+
+    duplicate_tables = _find_duplicate_table_names(xlsx_files)
+    if duplicate_tables:
+        for table_name in sorted(duplicate_tables):
+            logger.error(
+                "配表文件名冲突（输出会互相覆盖）%s: %s",
+                table_name,
+                ", ".join(sorted(duplicate_tables[table_name])),
+            )
+        return 1
 
     logger.info("找到 %d 个 xlsx 文件，格式: %s，目标: %s", len(xlsx_files), args.format, args.target)
 
