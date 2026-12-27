@@ -26,10 +26,10 @@
 - 当前项目只保留一个顶部菜单入口：`SpaceTime/ResTools/ResRulePanel`（规则工具）；其余项目自定义顶部菜单保持注释状态，不删除原处理方法。
 - 编辑器面板内部使用的 `CONTEXT/...` 上下文菜单不属于顶部菜单，不受此限。
 
-## 资源构建器规范
+## 类拆分与常量规范
 
-- 资源构建器类（`ResourceBuilderBase` 的子类，如 `CharacterBuilder`）必须使用 `partial` 类声明（`public partial class XxxBuilder : ResourceBuilderBase`），便于按职责拆分文件。
-- 构建器使用的常量、路径前缀、目录名、Bundle 名尾段、扩展名集合、命令行参数与日志模板等统一在 Define 类（`BuildDefine`）中定义，构建器类内不得重复声明同类常量。
+- 新增或改写的类如果过长或职责较多（如资源构建器 `ResourceBuilderBase` 的子类），必须使用 `partial` 类声明（`public partial class Xxx : Base`），按职责拆分为多个 `Xxx_职责.cs` 文件，保持单文件短小易读。
+- 类中使用的常量（路径前缀、目录名、Bundle 名尾段、扩展名集合、命令行参数、日志模板等）统一在 Define 类（`BuildDefine`）等常量定义类中定义，不得在业务类内重复声明。
 
 ## 资源热更新工具规则
 
