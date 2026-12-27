@@ -56,6 +56,12 @@ PRESETS: dict[str, dict[str, object]] = {
         "parameter": ("BUILD_UI", "打包 UI"),
         "artifacts": "BuildRes/ui/**, log/**",
     },
+    "character": {
+        "job": "spacetime_template_Windows_Res_Character",
+        "description": "角色打包：勾选 BUILD_CHARACTER 后先导出 zout 程序资源，再运行 Unity -BUILD_CHARACTER 并提交资源仓库。",
+        "parameter": ("BUILD_CHARACTER", "打包角色"),
+        "artifacts": "BuildRes/character/**, BuildRes/assetbundledb_character.txt, log/**",
+    },
     "windows": {
         "job": "spacetime_template_Windows_Pkg",
         "description": "Windows 独立包：更新模板子模块并构建玩家到独立发布仓库的 bin。",

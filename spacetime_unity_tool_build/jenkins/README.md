@@ -8,7 +8,7 @@
 
     python job_setup.py --preset all
 
-只重建单个任务时用 `--preset config` 或 `--preset shader`。
+只重建单个任务时用 `--preset config`、`--preset shader` 或 `--preset character`。
 
 只部署 Android、iOS 或微信 WebGL 资源任务时用对应的 `--platform`：
 
@@ -29,6 +29,10 @@ macOS 上可设置 `PYTHON_EXE` 后调用 `setup_jenkins_macos.sh`，其余参�
 - `Android`：包含 `spacetime_template_Android_Res_Audio`、`spacetime_template_Android_Res_Config`、`spacetime_template_Android_Res_Shader`、`spacetime_template_Android_Res_UI`、`spacetime_template_Android_Res_Upload`、`spacetime_template_Android_Pkg`。
 - `iOS`：包含 `spacetime_template_iOS_Res_Audio`、`spacetime_template_iOS_Res_Config`、`spacetime_template_iOS_Res_Shader`、`spacetime_template_iOS_Res_UI`、`spacetime_template_iOS_Res_Upload`、`spacetime_template_iOS_Pkg`。
 - `WeChat`：包含 `spacetime_template_WeChat_Res_Audio`、`spacetime_template_WeChat_Res_Config`、`spacetime_template_WeChat_Res_Shader`、`spacetime_template_WeChat_Res_UI`、`spacetime_template_WeChat_Res_Upload`、`spacetime_template_WeChat_Pkg`；资源任务按 `-resourcePlatform webgl` 构建独立 WebGL 资源，Audio 把 `Build/Web` 下的 FMOD 银行同步到微信资源仓库，Pkg 构建转换小游戏并上传开发版。
+
+## Windows 角色任务
+
+`spacetime_template_Windows_Res_Character`（`--preset character`）勾选 `BUILD_CHARACTER` 后由 `run_res.py` 调 `package_character.py`：先对 `client/art/character` 执行 `ST.Core.CharacterZoutExporter.Export` 导出 zout 程序资源，再执行 `ST.Core.Builder.Build -BUILD_CHARACTER` 把角色 Bundle 写入 `BuildRes`，提交 `character/**` 与 `assetbundledb_character.txt`。
 
 ## 微信小游戏准备状态
 

@@ -5,9 +5,10 @@ Jenkins 构建步骤：
     git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --recursive client/spacetime_unity_tools client/spacetime_unity_packages
     python client/spacetime_unity_tools/spacetime_unity_tool_build/jenkins/run_res.py
 
-由 BUILD_CONFIG、BUILD_SHADER、BUILD_UI 参数决定执行哪些任务；Android、iOS、微信
+由 BUILD_CONFIG、BUILD_SHADER、BUILD_UI、BUILD_CHARACTER 参数决定执行哪些任务；Android、iOS、微信
 WebGL 资源推送成功后自动触发对应平台的 Upload 任务。
 UI 打包使用 client/art/ui 工程，预制体通过 Assets/EmptyScript 的占位脚本绑定面板组件。
+角色打包使用 client/art/character 工程，先导出 zout 程序资源再打包角色 Bundle。
 RES_PLATFORM 决定使用 config/platforms.json 里的哪套平台配置。
 """
 
@@ -39,12 +40,14 @@ TASKS = (
     ("BUILD_CONFIG", "config", "配置打包"),
     ("BUILD_SHADER", "shader", "Shader 打包"),
     ("BUILD_UI", "ui", "UI 打包"),
+    ("BUILD_CHARACTER", "character", "角色打包"),
 )
 # 这些平台的资源任务成功后自动触发对应 Upload；微信 WebGL 使用独立 wechat/ 版本序列。
 AUTO_UPLOAD_PLATFORMS = frozenset({"android", "ios", "webgl"})
 TABLE_INPUT = "design/table"
 GAME_PROJECT = "client/project"
 UI_PROJECT = "client/art/ui"
+CHARACTER_PROJECT = "client/art/character"
 
 
 def _find_template_root(start: Path) -> Path | None:
@@ -58,7 +61,7 @@ def _find_template_root(start: Path) -> Path | None:
 
 
 def _selected_tasks() -> list[tuple[str, str]]:
-    """读取 BUILD_CONFIG、BUILD_SHADER、BUILD_UI，返回已勾选任务的开关与中文名称。"""
+    """读取 BUILD_CONFIG、BUILD_SHADER、BUILD_UI、BUILD_CHARACTER，返回已勾选任务的开关与中文名称。"""
     selected: list[tuple[str, str]] = []
     for key, flag, label in TASKS:
         value = os.environ.get(key, "").strip().lower()
@@ -99,7 +102,7 @@ def main() -> int:
     repo_subdir = platform_settings["resource_dir"]
     selected = _selected_tasks()
     if not selected:
-        _report("失败：未勾选 BUILD_CONFIG、BUILD_SHADER 或 BUILD_UI")
+        _report("失败：未勾选 BUILD_CONFIG、BUILD_SHADER、BUILD_UI 或 BUILD_CHARACTER")
         return 1
 
     task_labels = [label for _, label in selected]
@@ -128,6 +131,8 @@ def main() -> int:
             GAME_PROJECT,
             "--ui-project",
             UI_PROJECT,
+            "--character-project",
+            CHARACTER_PROJECT,
             "--platform",
             platform,
             "--repo",

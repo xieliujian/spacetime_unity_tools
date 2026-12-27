@@ -1,7 +1,7 @@
-"""资源打包编排入口：按参数运行配置与 Shader 打包。
+"""资源打包编排入口：按参数运行配置、Shader、UI 与角色打包。
 
-Jenkins 通过布尔参数 BUILD_CONFIG、BUILD_SHADER 选择任务，Python 只做入口与顺序编排，
-具体打包仍由 src/package_config.py 与 src/package_shader.py 完成。
+Jenkins 通过布尔参数 BUILD_CONFIG、BUILD_SHADER、BUILD_UI、BUILD_CHARACTER 选择任务，
+Python 只做入口与顺序编排，具体打包仍由 src/package_*.py 完成。
 """
 
 from __future__ import annotations
@@ -41,13 +41,14 @@ def _should_clear_shader_cache(explicit: bool) -> bool:
 
 
 def resolve_tasks(
-    config_flag: bool, shader_flag: bool, ui_flag: bool
-) -> tuple[bool, bool, bool]:
-    """合并命令行开关与环境变量，返回要执行的配置、Shader 与 UI 任务。"""
+    config_flag: bool, shader_flag: bool, ui_flag: bool, character_flag: bool = False
+) -> tuple[bool, bool, bool, bool]:
+    """合并命令行开关与环境变量，返回要执行的配置、Shader、UI 与角色任务。"""
     should_build_config = config_flag or _env_flag("BUILD_CONFIG")
     should_build_shader = shader_flag or _env_flag("BUILD_SHADER")
     should_build_ui = ui_flag or _env_flag("BUILD_UI")
-    return should_build_config, should_build_shader, should_build_ui
+    should_build_character = character_flag or _env_flag("BUILD_CHARACTER")
+    return should_build_config, should_build_shader, should_build_ui, should_build_character
 
 
 def _run(script: Path, arguments: list[str]) -> None:
@@ -59,11 +60,15 @@ def _run(script: Path, arguments: list[str]) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     """命令行入口。"""
-    parser = argparse.ArgumentParser(description="资源打包：按参数运行配置与 Shader")
+    parser = argparse.ArgumentParser(description="资源打包：按参数运行配置、Shader、UI 与角色")
     parser.add_argument("--config", action="store_true", help="打包配表")
     parser.add_argument("--shader", action="store_true", help="打包 Shader")
     parser.add_argument("--ui", action="store_true", help="打包 UI")
+    parser.add_argument("--character", action="store_true", help="打包角色")
     parser.add_argument("--ui-project", default="client/art/ui", help="UI 的 Unity 工程目录")
+    parser.add_argument(
+        "--character-project", default="client/art/character", help="角色的 Unity 工程目录"
+    )
     parser.add_argument("--input", default="design/table", help="配表目录")
     parser.add_argument("--project", default="client/project", help="Unity 工程目录")
     parser.add_argument(
@@ -82,12 +87,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    should_build_config, should_build_shader, should_build_ui = resolve_tasks(
-        args.config, args.shader, args.ui
+    should_build_config, should_build_shader, should_build_ui, should_build_character = resolve_tasks(
+        args.config, args.shader, args.ui, args.character
     )
-    if not should_build_config and not should_build_shader and not should_build_ui:
+    if (
+        not should_build_config
+        and not should_build_shader
+        and not should_build_ui
+        and not should_build_character
+    ):
         print(
-            "[package_res] 未选择任务：BUILD_CONFIG、BUILD_SHADER 与 BUILD_UI 都是 false",
+            "[package_res] 未选择任务：BUILD_CONFIG、BUILD_SHADER、BUILD_UI 与 BUILD_CHARACTER 都是 false",
             file=sys.stderr,
         )
         return 1
@@ -128,6 +138,13 @@ def main(argv: list[str] | None = None) -> int:
             _run(
                 TOOL_DIR / "src" / "package_ui.py",
                 ["--project", args.ui_project, "--platform", args.platform, *shared],
+            )
+
+        if should_build_character:
+            print("[package_res] stage=character")
+            _run(
+                TOOL_DIR / "src" / "package_character.py",
+                ["--project", args.character_project, "--platform", args.platform, *shared],
             )
     except subprocess.CalledProcessError as error:
         print(f"[package_res] 子任务失败：{error}", file=sys.stderr)

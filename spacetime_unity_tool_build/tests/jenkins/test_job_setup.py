@@ -118,6 +118,19 @@ def test_windows_view_is_marked_for_removal() -> None:
     """Mac Jenkins 不再展示 Windows 页签。"""
     assert "Windows" not in JOB_SETUP.VIEWS
     assert "Windows" not in JOB_SETUP.VIEW_PLATFORMS
+
+
+def test_windows_character_job_uses_resource_entry_with_character_flag() -> None:
+    """Windows 角色任务勾选 BUILD_CHARACTER 并走资源入口脚本。"""
+    xml = JOB_SETUP.build_job_xml(
+        JOB_SETUP.PRESETS["character"], "C:/Python310/python.exe", "auto", "macos"
+    )
+
+    assert JOB_SETUP.PRESETS["character"]["job"] == "spacetime_template_Windows_Res_Character"
+    assert "<hudson.tasks.BatchFile>" in xml
+    assert "<name>BUILD_CHARACTER</name>" in xml
+    assert JOB_SETUP.ENTRY_SCRIPT in xml
+    assert "BuildRes/character/**" in xml
     assert JOB_SETUP.REMOVED_VIEWS["Windows"] == "windows"
 
 

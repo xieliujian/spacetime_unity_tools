@@ -4,29 +4,33 @@ from resource import res_package
 
 
 def test_env_flags_enable_tasks(monkeypatch) -> None:
-    """验证 Jenkins 布尔参数可以打开配置、Shader 与 UI 任务。"""
+    """验证 Jenkins 布尔参数可以打开配置、Shader、UI 与角色任务。"""
     monkeypatch.setenv("BUILD_CONFIG", "true")
     monkeypatch.setenv("BUILD_SHADER", "1")
     monkeypatch.setenv("BUILD_UI", "on")
+    monkeypatch.setenv("BUILD_CHARACTER", "yes")
 
-    config, shader, ui = res_package.resolve_tasks(False, False, False)
+    config, shader, ui, character = res_package.resolve_tasks(False, False, False)
 
     assert config is True
     assert shader is True
     assert ui is True
+    assert character is True
 
 
 def test_env_flags_default_to_disabled(monkeypatch) -> None:
-    """验证没有参数时三个任务都关闭。"""
+    """验证没有参数时四个任务都关闭。"""
     monkeypatch.delenv("BUILD_CONFIG", raising=False)
     monkeypatch.delenv("BUILD_SHADER", raising=False)
     monkeypatch.delenv("BUILD_UI", raising=False)
+    monkeypatch.delenv("BUILD_CHARACTER", raising=False)
 
-    config, shader, ui = res_package.resolve_tasks(False, False, False)
+    config, shader, ui, character = res_package.resolve_tasks(False, False, False)
 
     assert config is False
     assert shader is False
     assert ui is False
+    assert character is False
 
 
 def test_shader_task_forwards_container_output_root(monkeypatch) -> None:
