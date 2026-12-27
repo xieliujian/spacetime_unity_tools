@@ -8,6 +8,8 @@ import shlex
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 JOB_SETUP_PATH = PROJECT_ROOT / "jenkins" / "job_setup.py"
 PLATFORM_CONFIG_PATH = PROJECT_ROOT / "jenkins" / "platform_config.py"
@@ -118,6 +120,7 @@ def test_windows_view_is_marked_for_removal() -> None:
     """Mac Jenkins 不再展示 Windows 页签。"""
     assert "Windows" not in JOB_SETUP.VIEWS
     assert "Windows" not in JOB_SETUP.VIEW_PLATFORMS
+    assert JOB_SETUP.REMOVED_VIEWS["Windows"] == "windows"
 
 
 def test_windows_character_job_uses_resource_entry_with_character_flag() -> None:
@@ -131,7 +134,25 @@ def test_windows_character_job_uses_resource_entry_with_character_flag() -> None
     assert "<name>BUILD_CHARACTER</name>" in xml
     assert JOB_SETUP.ENTRY_SCRIPT in xml
     assert "BuildRes/character/**" in xml
-    assert JOB_SETUP.REMOVED_VIEWS["Windows"] == "windows"
+
+
+def test_apply_views_keeps_windows_view_on_windows_host(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Windows 控制器部署时保留 Windows 页签，不在 Windows 宿主删除它。"""
+    deleted: list[str] = []
+
+    def fake_delete_view(base: str, name: str, user: str, token: str) -> str:
+        deleted.append(name)
+        return "已删除"
+
+    monkeypatch.setattr(JOB_SETUP, "delete_view", fake_delete_view)
+    monkeypatch.setattr(JOB_SETUP.os, "name", "nt")
+
+    result = JOB_SETUP.apply_views("http://127.0.0.1:8080", "", "", "windows")
+
+    assert result == 0
+    assert "Windows" not in deleted
 
 
 def test_upload_jobs_define_identity_parameters_and_serial_execution() -> None:

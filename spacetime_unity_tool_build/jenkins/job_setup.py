@@ -753,6 +753,11 @@ def apply_views(base: str, user: str, token: str, platform: str = "all") -> int:
         removed_platform = REMOVED_VIEWS[name]
         if platform != "all" and platform != removed_platform:
             continue
+        # Windows 控制器保留 Windows 页签，只有 macOS/Linux 控制器需要移除旧视图
+        is_windows_host = os.name == "nt"
+        is_windows_view = name == "Windows"
+        if is_windows_host and is_windows_view:
+            continue
         try:
             state = delete_view(base, name, user, token)
         except urllib.error.HTTPError as error:
